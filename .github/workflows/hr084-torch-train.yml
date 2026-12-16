@@ -10,6 +10,10 @@ on:
         description: batch size
         default: "16"
         required: true
+      init:
+        description: parent (SPEC thinkact) or fresh
+        default: "parent"
+        required: true
 permissions:
   contents: write
 jobs:
@@ -42,8 +46,11 @@ jobs:
           SEED: ${{ matrix.seed }}
           STEPS: ${{ inputs.steps }}
           BS: ${{ inputs.bs }}
-        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
+          INIT: ${{ inputs.init }}
+        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --init $INIT --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
       - uses: actions/upload-artifact@v4
         with:
-          name: hr084-${{ matrix.arm }}-s${{ matrix.seed }}-steps${{ inputs.steps }}
-          path: receipt-${{ matrix.arm }}-${{ matrix.seed }}.json
+          name: hr084-${{ matrix.arm }}-s${{ matrix.seed }}-steps${{ inputs.steps }}-${{ inputs.init }}
+          path: |
+            receipt-${{ matrix.arm }}-${{ matrix.seed }}.json
+            bin-${{ matrix.arm }}-${{ matrix.seed }}.bin
