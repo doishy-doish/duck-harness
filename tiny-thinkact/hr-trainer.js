@@ -99,18 +99,42 @@ function forwardT(t){
 }
 // ---- data helpers ----
 const makePrompt=(a,b)=>String(a).padStart(a<100?2:4,'0')+'+'+String(b).padStart(b<100?2:4,'0')+'=';
-const answerOf=(a,b)=>String(a+b).padStart(3,'0');
-const targetOf=(a,b)=>cfg.arm==='lsd'?[...answerOf(a,b)].reverse().join(''):answerOf(a,b);
+const FMT=cfg.format||'pad3'; // 'pad3' (default, HR-081 legacy) | 'varlen' (no constant hundreds token)
+const answerOf=(a,b)=>FMT==='varlen'?String(a+b):String(a+b).padStart(3,'0');
+const targetOf=(a,b)=>{
+  if(cfg.arm==='b1'){ // B1 carry-token scratchpad: (digit,carry-out) x2 LSD-first, then '=' + varlen answer
+    assert(a<100&&b<100,'b1 operands must be <=99');
+    let carry=0,trace='';
+    for(let k=0;k<2;k++){const s=(Math.floor(a/10**k)%10)+(Math.floor(b/10**k)%10)+carry;trace+=String(s%10)+String(Math.floor(s/10));carry=Math.floor(s/10);}
+    return trace+'='+String(a+b);
+  }
+  return cfg.arm==='lsd'?[...answerOf(a,b)].reverse().join(''):answerOf(a,b);
+};
 const isCarry=x=>(x.a%10+x.b%10)>=10;
 const anchorPool=stream.filter(x=>x.a<50&&x.b<50);
 const carryPool=stream.filter(isCarry),noCarryPool=stream.filter(x=>!isCarry(x));
-const counts={hl:0,hr:0,carry:0,noCarry:0,anchor:0,mainTask:0,rows:0};
+// Cell-balanced pools (Haiku R27 missing mechanism #1): tens-position cells (sorted digit pair, carry-in from units).
+const tensCellPools=new Map();
+for(const x of stream){
+  const d0lo=Math.min(x.a%10,x.b%10),d0hi=Math.max(x.a%10,x.b%10),cin1=((x.a%10)+(x.b%10))>=10?1:0;
+  const d1lo=Math.min(Math.floor(x.a/10)%10,Math.floor(x.b/10)%10),d1hi=Math.max(Math.floor(x.a/10)%10,Math.floor(x.b/10)%10);
+  const key=d1lo+','+d1hi+','+cin1;
+  if(!tensCellPools.has(key))tensCellPools.set(key,[]);
+  tensCellPools.get(key).push(x);
+}
+const cellKeys=[...tensCellPools.keys()];
+const cellsDrawn=new Set();
+const counts={hl:0,hr:0,carry:0,noCarry:0,anchor:0,mainTask:0,rows:0,cellDraws:0};
 const r=rngFactory((cfg.seed??17)*1009+7919);
 const pick=(rr,n)=>Math.floor(rr()*n);
 function drawPair(deckHL){
   // anchor first (independent), then carry-balanced or uniform main pool
   if(cfg.anchorFrac>0&&anchorPool.length&&r()<cfg.anchorFrac){counts.anchor++;const x=anchorPool[pick(r,anchorPool.length)];counts.mainTask++;return finish(x,deckHL);}
   let pool=stream;
+  if(cfg.sampler==='cellbalanced'){
+    const key=cellKeys[pick(r,cellKeys.length)];cellsDrawn.add(key);counts.cellDraws++;
+    counts.mainTask++;return finish(tensCellPools.get(key)[pick(r,tensCellPools.get(key).length)],deckHL);
+  }
   if(cfg.carryBalanced){const useCarry=r()<(cfg.carryFrac??0.45);pool=useCarry?carryPool:noCarryPool;if(useCarry)counts.carry++;else counts.noCarry++;}
   counts.mainTask++;return finish(pool[pick(r,pool.length)],deckHL);
 }
@@ -139,23 +163,38 @@ function evaluate(items){
   if(!items||!items.length)return null;
   const prompts=[],golds=[];
   for(const x of items){for(const [a,b] of [[x.a,x.b],[x.b,x.a]]){prompts.push(makePrompt(a,b));golds.push(answerOf(a,b));}}
-  const raw=tfGreedy(prompts,3);
-  let exact=0,invalid=0,units=0;const perDigit=[0,0,0];const detail=[];
+  const raw=tfGreedy(prompts,cfg.arm==='b1'?8:3); // B1 worst case: 4 trace + '=' + 3 answer = 8 tokens; ctx: 6 prompt + 8 = 14 <= 32
+  let exact=0,invalid=0,units=0,traceCorrect=0;const perDigit=[0,0,0];const detail=[];
   raw.forEach((rr,i)=>{
-    const valid=/^\d{3}$/.test(rr);if(!valid)invalid++;
-    const scored=cfg.arm==='lsd'?[...rr].reverse().join(''):rr;
-    const ok=valid&&scored===golds[i];if(ok)exact++;
-    const uok=valid&&scored[2]===golds[i][2];if(uok)units++;
-    if(valid)for(let d=0;d<3;d++)if(scored[d]===golds[i][d])perDigit[d]++;
-    const p=prompts[i].split('+');detail.push({a:+p[0],b:+p[1].slice(0,-1),correct:ok,valid,units:uok,raw:rr});
+    const seg=rr.split('\n')[0];
+    const p0=prompts[i].split('+'); const oa=+p0[0], ob=+p0[1].slice(0,-1);
+    let valid,scored,traceOk=false;
+    if(cfg.arm==='b1'){
+      const eq=seg.indexOf('=');
+      const tp=eq>=0?seg.slice(0,eq):seg, ap=eq>=0?seg.slice(eq+1):'';
+      valid=/^\d{4}$/.test(tp)&&/^\d+$/.test(ap);
+      scored=ap;
+      if(valid){let carry=0,g='';for(let k=0;k<2;k++){const s=(Math.floor(oa/10**k)%10)+(Math.floor(ob/10**k)%10)+carry;g+=String(s%10)+String(Math.floor(s/10));carry=Math.floor(s/10);}traceOk=(tp===g);}
+    }else{
+      valid=FMT==='varlen'?/^\d+$/.test(seg):/^\d{3}$/.test(seg);
+      scored=cfg.arm==='lsd'?[...seg].reverse().join(''):seg;
+    }
+    if(!valid)invalid++;
+    const gold=golds[i];
+    const ok=valid&&scored===gold;if(ok)exact++;
+    const uok=valid&&scored.at(-1)===gold.at(-1);if(uok)units++;
+    const dfr=(str,p)=>p<str.length?str[str.length-1-p]:null;
+    if(valid)for(let d=0;d<3;d++)if(dfr(scored,2-d)===dfr(gold,2-d))perDigit[d]++;
+    if(traceOk)traceCorrect++;
+    detail.push({a:oa,b:ob,correct:ok,valid,units:uok,traceOk,raw:seg});
   });
   const n=prompts.length;
-  return{n,exact,accuracy:exact/n,invalidRate:invalid/n,unitsAccuracy:units/n,perDigitAccuracy:perDigit.map(v=>v/n),detail};
+  return{n,exact,accuracy:exact/n,invalidRate:invalid/n,unitsAccuracy:units/n,perDigitAccuracy:perDigit.map(v=>v/n),traceAccuracy:cfg.arm==='b1'?traceCorrect/n:null,detail};
 }
 // ---- train ----
 const t0=performance.now();
 const variables=Object.values(vars),opt=tf.train.adam(0.001);
-let lossFirst=null,lossLast=null;const steps=cfg.steps??600;
+let lossFirst=null,lossLast=null;const curve=[];const checkpointsOut=[];const steps=cfg.steps??600;
 for(let step=1;step<=steps;step++){
   let deck=null;
   if(cfg.sampler==='stratified'){deck=Array.from({length:16},(_,i)=>i<8);for(let i=15;i>0;i--){const j=pick(r,i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}}
@@ -172,6 +211,11 @@ for(let step=1;step<=steps;step++){
   const val=lossValue.dataSync()[0];lossValue.dispose();x.dispose();y.dispose();pos.dispose();
   assert(Number.isFinite(val),'nonfinite loss step '+step);
   if(step===1)lossFirst=val;lossLast=val;
+  if(step===1||step%100===0||step===steps)curve.push({step,loss:val});
+  if(cfg.checkpoints&&cfg.checkpoints.includes(step)&&cfg.checkpointItems&&cfg.checkpointItems.length){
+    const ce=evaluate(cfg.checkpointItems);
+    checkpointsOut.push({step,n:ce.n,accuracy:ce.accuracy,unitsAccuracy:ce.unitsAccuracy,invalidRate:ce.invalidRate,traceAccuracy:ce.traceAccuracy??null});
+  }
 }
 const evalRes=cfg.skipEval?null:evaluate(cfg.primary);
 // ---- export artifact ----
@@ -190,4 +234,4 @@ const sha=await hashBytes(bytes.slice().buffer);
 const manifest={name:cfg.outName,cfg:{sizeTag:cfg.sizeTag,E,layers,H,F,arm:cfg.arm,sampler:cfg.sampler,carryBalanced:!!cfg.carryBalanced,carryFrac:cfg.carryFrac??null,anchorFrac:cfg.anchorFrac??0,init:cfg.init,initSeed:cfg.initSeed??null,seed:cfg.seed??17,steps,parentSha:cfg._parentSha??null},params:expected,spec:SPEC,bytes:bytes.length,sha256:sha};
 await fs.writeTextFile(cfg.outDir+'/'+cfg.outName+'.json',JSON.stringify(manifest));
 opt.dispose();for(const v of variables)v.dispose();
-return{cfg:{sizeTag:cfg.sizeTag,E,layers,H,F,arm:cfg.arm,sampler:cfg.sampler,carryBalanced:!!cfg.carryBalanced,anchorFrac:cfg.anchorFrac??0,init:cfg.init,seed:cfg.seed??17,steps},params:expected,parentParity,lossFirst,lossLast,counts,eval:evalRes,artifact:{path:outPath,pattern:`hr-${cfg.sizeTag}-*.bin`,sha256:sha,bytes:bytes.length},wallSec:(performance.now()-t0)/1000};
+return{cfg:{sizeTag:cfg.sizeTag,E,layers,H,F,arm:cfg.arm,format:FMT,sampler:cfg.sampler,carryBalanced:!!cfg.carryBalanced,anchorFrac:cfg.anchorFrac??0,init:cfg.init,seed:cfg.seed??17,steps},params:expected,parentParity,lossFirst,lossLast,curve,checkpoints:checkpointsOut,counts:{...counts,cellsCovered:cellsDrawn.size,cellKeysTotal:cellKeys.length},eval:evalRes,artifact:{path:outPath,pattern:`hr-${cfg.sizeTag}-*.bin`,sha256:sha,bytes:bytes.length},wallSec:(performance.now()-t0)/1000};
