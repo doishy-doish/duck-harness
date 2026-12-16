@@ -1,0 +1,46 @@
+name: Tiny Think-Refine-Act corrected package
+on:
+  workflow_dispatch:
+jobs:
+  train:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [direct, corrected]
+        seed: [17, 31, 47]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare public train/dev-only inputs
+        run: |
+          mkdir -p scratch/halt-r
+          cp tiny-thinkact/thinkact-runner-splits.json scratch/halt-r/tiny-thinkact-splits.json
+          cp tiny-thinkact/thinkact-parent.gguf scratch/halt-r/sleep-tinygpt-smoke.gguf
+          cp tiny-thinkact/sleep-ref-smoke.json scratch/halt-r/sleep-ref-smoke.json
+          cp tiny-thinkact/tiny-thinkact-followup-run.js scratch/halt-r/tiny-thinkact-followup-run.js
+          cp tiny-thinkact/tiny-thinkact-followup-runner.mjs scratch/halt-r/tiny-thinkact-followup-runner.mjs
+          cp tiny-thinkact/tiny-thinkact-followup-tests.js scratch/halt-r/tiny-thinkact-followup-tests.js
+      - name: Install TensorFlow.js CPU backend
+        run: npm install --no-save @tensorflow/tfjs@4.22.0
+      - name: Train arm
+        env:
+          ARM: ${{ matrix.arm }}
+          SEED: ${{ matrix.seed }}
+        run: node scratch/halt-r/tiny-thinkact-followup-runner.mjs
+      - name: Upload receipt and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiny-thinkact-followup-${{ matrix.arm }}-seed-${{ matrix.seed }}
+          path: |
+            scratch/halt-r/tiny-thinkact-followup-${{ matrix.arm }}-s${{ matrix.seed }}.json
+            scratch/halt-r/tiny-thinkact-followup-${{ matrix.arm }}-s${{ matrix.seed }}.gguf
+            scratch/halt-r/tiny-thinkact-followup-${{ matrix.arm }}-s${{ matrix.seed }}-failure.json
+          if-no-files-found: warn
+          retention-days: 14
