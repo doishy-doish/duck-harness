@@ -35,10 +35,9 @@ def trace_of(a, b):
     x, y = a, b
     for _ in range(2):
         s = (x % 10) + (y % 10) + c
-        out += str(s % 10)
+        out += str(s % 10) + str(1 if s >= 10 else 0)  # B1 interleaved (digit, carry-out)
         c = 1 if s >= 10 else 0
         x //= 10; y //= 10
-    out += str(c)
     return out  # [o0, c1, o1, c2]
 
 stream = json.load(open(args.stream))
