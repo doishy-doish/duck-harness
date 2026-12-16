@@ -20,6 +20,7 @@ ap.add_argument('--out', default='receipt.json')
 ap.add_argument('--bin-out', default='')
 ap.add_argument('--init', default='fresh', choices=['fresh', 'parent'])
 ap.add_argument('--parent-bin', default='tiny-thinkact/parent-spec.bin')
+ap.add_argument('--compile', type=int, default=0)
 args = ap.parse_args()
 
 VOCAB = ['\n', '+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '=']
@@ -75,6 +76,13 @@ else:
                 p.normal_(0.0, 0.02)
     init_label = 'fresh-paired-seed-normal0.02-ln1'
 opt = torch.optim.Adam(model.parameters() if False else list(model.p.values()), lr=args.lr)
+compiled_flag = False
+if args.compile:
+    try:
+        model = torch.compile(model)
+        compiled_flag = True
+    except Exception as e:
+        print(f'torch.compile unavailable: {e}', flush=True)
 
 # ---- curriculum (c1) machinery + probe helper (doc42) ----
 def greedy_outs(prompts, width):
@@ -244,7 +252,7 @@ receipt = {'arm': args.arm, 'seed': args.seed, 'steps': args.steps, 'bs': args.b
            'evalExact': exact_n, 'evalN': tot, 'evalAcc': round(exact_n / tot, 4) if tot else 0,
            'cells': {k: {'exact': v[0], 'n': v[1], 'acc': round(v[0] / v[1], 4)} for k, v in sorted(cells.items())},
            'evalSec': round(eval_sec, 2), 'perDigitPctHTU': per_digit_pct, 'tfUnitsGoldPct': tf_units_pct,
-           'curriculum': (cur['log'] if cur else None)}
+           'curriculum': (cur['log'] if cur else None), 'compile': compiled_flag}
 if args.bin_out:
     flat = np.concatenate([model.p[name].detach().numpy().reshape(-1) for name, o, i in model.SPEC]).astype(np.float32)
     flat.tofile(args.bin_out)
