@@ -1,0 +1,1 @@
+{"arm":"a1","seed":47,"target":"msd","trainExactFull":2020,"trainN":7700,"trainAccFull":0.2623376623376623,"unitsAccuracy":0.4116883116883117,"invalidRate":0,"perDigitAccuracy":[0.9609090909090909,0.6377922077922078,0.4116883116883117],"traceAccuracy":null}
