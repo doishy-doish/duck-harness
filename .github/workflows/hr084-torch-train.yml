@@ -14,6 +14,10 @@ on:
         description: parent (SPEC thinkact) or fresh
         default: "parent"
         required: true
+      arms:
+        description: JSON list e.g. ["i2"]
+        default: "[\"a1\",\"i1\",\"i2\"]"
+        required: true
 permissions:
   contents: write
 jobs:
@@ -21,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [a1, i1, i2]
+        arm: ${{ fromJSON(inputs.arms) }}
         seed: [17, 53]
     runs-on: ubuntu-latest
     timeout-minutes: 60
