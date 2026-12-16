@@ -1,0 +1,54 @@
+name: HR-083 acquisition wall-break (3 arms x 5 seeds, 2400 steps)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  train:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [a1, a2, a3]
+        seed: [17, 31, 47, 53, 67]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare public train/dev-only inputs
+        run: |
+          mkdir -p scratch/halt-r
+          cp tiny-thinkact/thinkact-parent.gguf scratch/halt-r/sleep-tinygpt-smoke.gguf
+          cp tiny-thinkact/sleep-ref-smoke.json scratch/halt-r/sleep-ref-smoke.json
+          cp tiny-thinkact/hr-trainer.js scratch/halt-r/hr-trainer.js
+          cp tiny-thinkact/hr083-runner.mjs scratch/halt-r/hr083-runner.mjs
+          cp tiny-thinkact/hr083-stream.json scratch/halt-r/hr083-stream.json
+          cp tiny-thinkact/hr081-primary.json scratch/halt-r/hr081-primary.json
+      - name: Install TensorFlow.js CPU backend
+        run: npm install --no-save @tensorflow/tfjs@4.22.0
+      - name: Train arm
+        env:
+          ARM: ${{ matrix.arm }}
+          SEED: ${{ matrix.seed }}
+        run: node scratch/halt-r/hr083-runner.mjs
+      - name: Upload receipt and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hr083-${{ matrix.arm }}-seed-${{ matrix.seed }}
+          path: scratch/halt-r/hr083-out/*
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Push results to branch (retrieval)
+        if: always()
+        run: |
+          git config user.email "hr083@actions.local"
+          git config user.name "hr083-runner"
+          git checkout -b hr083-results-${{ github.run_id }}-${{ matrix.arm }}-${{ matrix.seed }}
+          git add -f scratch/halt-r/hr083-out/
+          git commit -m "HR-083 ${{ matrix.arm }} s${{ matrix.seed }} results (run ${{ github.run_id }})" || echo "nothing to commit"
+          git push origin hr083-results-${{ github.run_id }}-${{ matrix.arm }}-${{ matrix.seed }} || echo "push failed (artifact upload still applies)"
