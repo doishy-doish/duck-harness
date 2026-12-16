@@ -9,7 +9,7 @@ from importlib import import_module
 TinyLM = import_module('hr084-torch-model').TinyLM
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--arm', required=True, choices=['a1', 'i1', 'i2', 'c1'])
+ap.add_argument('--arm', required=True, choices=['a1', 'i1', 'i2', 'c1', 'c2'])
 ap.add_argument('--seed', type=int, required=True)
 ap.add_argument('--steps', type=int, default=2400)
 ap.add_argument('--bs', type=int, default=16)
@@ -91,7 +91,7 @@ def greedy_outs(prompts, width):
     return outs
 
 cur = None
-if args.arm == 'c1':
+if args.arm in ('c1', 'c2'):
     def cell_of_pair(a, b):
         uc = 1 if (a % 10) + (b % 10) >= 10 else 0
         tc = 1 if (a // 10) % 10 + (b // 10) % 10 + uc >= 10 else 0
@@ -125,6 +125,14 @@ def curriculum_next(step):
             st = cur['stage']
     if st < 4:
         pool = pools[cur['cells'][st]]
+        if args.arm == 'c2':
+            # 75% current stage + 25% rehearsal across all cells (anti-forgetting)
+            n_stage = int(round(0.75 * args.bs))
+            idxs = [pool[int(i)] for i in cur['rng'].integers(0, len(pool), size=n_stage)]
+            for _ in range(args.bs - n_stage):
+                c = cur['cells'][int(cur['rng'].integers(0, 4))]
+                idxs.append(pools[c][int(cur['rng'].integers(0, len(pools[c])))])
+            return idxs
         return [pool[int(i)] for i in cur['rng'].integers(0, len(pool), size=args.bs)]
     if step - cur['last_probe_step'] >= 200 and step > cur['stage_start']:
         for c in cur['cells']: cur['acc'][c] = probe_acc(c)
@@ -134,7 +142,7 @@ def curriculum_next(step):
     return [pools[cur['cells'][int(ci)]][int(cur['rng'].integers(0, len(pools[cur['cells'][int(ci)]])))] for ci in chosen]
 
 def loss_weights(ntg):
-    if args.arm == 'i1':
+    if args.arm in ('i1', 'c2'):
         w = [1.0] * ntg; w[-1] = 3.0
         return torch.tensor(w)
     return torch.ones(ntg)
@@ -143,7 +151,7 @@ t0 = time.time()
 first_loss = None
 for step in range(args.steps):
     rows = []; tgt_rows = []; starts = None
-    batch_idx = curriculum_next(step) if args.arm == 'c1' else draws[step]
+    batch_idx = curriculum_next(step) if args.arm in ('c1', 'c2') else draws[step]
     for idx in batch_idx:
         a, b = pairs[int(idx)]
         r, tg, st = build_row(a, b)
