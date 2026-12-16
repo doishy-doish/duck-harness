@@ -1,0 +1,30 @@
+name: HR084 torch parity smoke (doc37 harness, candidate=tinymodel replica)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install torch CPU
+        run: pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 numpy
+      - name: Stage candidate files
+        run: |
+          cp tiny-thinkact/hr084-torch-model.py tiny-thinkact/hr084-torch-parity-runner.py .
+          ls -la tiny-thinkact/hr083-bins/hr-100k-hr83a1-s53.bin tiny-thinkact/parity-fixture-a1s53.json
+      - name: py_compile (fail fast)
+        run: python -m py_compile hr084-torch-model.py hr084-torch-parity-runner.py && echo COMPILE-OK
+      - name: Parity run vs fixture (doc37 gates)
+        run: python hr084-torch-parity-runner.py tiny-thinkact/hr083-bins/hr-100k-hr83a1-s53.bin tiny-thinkact/parity-fixture-a1s53.json parity-candidate-torch.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr084-torch-parity-candidate
+          path: parity-candidate-torch.json
