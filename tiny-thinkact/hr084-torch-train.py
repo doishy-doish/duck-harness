@@ -9,7 +9,7 @@ from importlib import import_module
 TinyLM = import_module('hr084-torch-model').TinyLM
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--arm', required=True, choices=['a1', 'i1', 'i2', 'c1', 'c2'])
+ap.add_argument('--arm', required=True, choices=['a1', 'i1', 'i2', 'c1', 'c2', 'i3'])
 ap.add_argument('--seed', type=int, required=True)
 ap.add_argument('--steps', type=int, default=2400)
 ap.add_argument('--bs', type=int, default=16)
@@ -47,7 +47,7 @@ rng = np.random.default_rng(args.seed)
 draws = rng.integers(0, len(pairs), size=(args.steps, args.bs))
 
 def build_row(a, b):
-    if args.arm == 'i2':
+    if args.arm in ('i2', 'i3'):
         s = prompt_of(a, b) + trace_of(a, b) + '=' + answer_of(a, b)
         tgt_start = len(prompt_of(a, b))  # first predicted char index in s
     else:
@@ -150,7 +150,7 @@ def curriculum_next(step):
     return [pools[cur['cells'][int(ci)]][int(cur['rng'].integers(0, len(pools[cur['cells'][int(ci)]])))] for ci in chosen]
 
 def loss_weights(ntg):
-    if args.arm in ('i1', 'c2'):
+    if args.arm in ('i1', 'c2', 'i3'):
         w = [1.0] * ntg; w[-1] = 3.0
         return torch.tensor(w)
     return torch.ones(ntg)
@@ -208,13 +208,13 @@ tot = 0; exact_n = 0
 with torch.no_grad():
     outs_all = []
     CH = 512
-    width = 8 if args.arm == 'i2' else 3
+    width = 8 if args.arm in ('i2', 'i3') else 3
     for s in range(0, len(items), CH):
         chunk = items[s:s+CH]
         outs_all += greedy([prompt_of(a, b) for a, b in chunk], width)
 for (a, b), out_s in zip(items, outs_all):
     gold = answer_of(a, b)
-    if args.arm == 'i2':
+    if args.arm in ('i2', 'i3'):
         pred = out_s[5:] if len(out_s) >= 8 and out_s[4] == '=' else ''
     else:
         pred = out_s
@@ -226,11 +226,11 @@ eval_sec = time.time() - t0 - train_sec
 per_digit = [0, 0, 0]
 for (a, b), out_s in zip(items, outs_all):
     gold = answer_of(a, b)
-    pred = out_s[5:] if (args.arm == 'i2' and len(out_s) >= 8 and out_s[4] == '=') else out_s
+    pred = out_s[5:] if (args.arm in ('i2', 'i3') and len(out_s) >= 8 and out_s[4] == '=') else out_s
     for d in range(3):
         if d < len(pred) and pred[d] == gold[d]: per_digit[d] += 1
 tf_units_pct = None
-if args.arm != 'i2':
+if args.arm not in ('i2', 'i3'):
     ok_u = 0
     with torch.no_grad():
         for s in range(0, len(items), 512):
