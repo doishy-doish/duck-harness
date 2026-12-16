@@ -83,5 +83,5 @@ class TinyLM(torch.nn.Module):
             x = x + self._lin(z, k('attn.out_w'), E)
             y = self._norm(x, k('ln2.w'))
             g = self._lin(y, k('mlp.gate_w'), F)
-            x = x + self._lin(F.silu(g) * self._lin(y, k('mlp.up_w'), F), k('mlp.down_w'), E)
+            x = x + self._lin(Fn.silu(g) * self._lin(y, k('mlp.up_w'), F), k('mlp.down_w'), E)
         return self._lin(self._norm(x, 'ln_f.w'), 'head.weight', V)
