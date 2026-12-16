@@ -20,7 +20,9 @@ class TinyLM(torch.nn.Module):
         self.E, self.layers, self.H, self.F = E, layers, H, F
         self.D = E // H
         self.SPEC = spec(E, layers, H, F)
-        self.p = torch.nn.ParameterDict()
+        # NOTE: plain dict, NOT ParameterDict — nn.Module forbids '.' in parameter names (our SPEC names are dotted).
+        # Leaves still autograd-track .grad for parity; sanitized registration comes with the trainer port.
+        self.p = {}
         for name, o, i in self.SPEC:
             shape = (o,) if i is None else (o, i)
             self.p[name] = torch.nn.Parameter(torch.zeros(shape))
