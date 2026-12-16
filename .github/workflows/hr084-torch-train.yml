@@ -1,0 +1,49 @@
+name: HR084 torch Stage-1b test-out (a1/i1/i2 x seeds)
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: training steps per cell (smoke=30, full=2400)
+        default: "2400"
+        required: true
+      bs:
+        description: batch size
+        default: "16"
+        required: true
+permissions:
+  contents: write
+jobs:
+  train:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [a1, i1, i2]
+        seed: [17, 53]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr084-torch-model.py tiny-thinkact/hr084-torch-train.py .
+      - name: py_compile
+        run: python -m py_compile hr084-torch-model.py hr084-torch-train.py && echo COMPILE-OK
+      - name: Train cell
+        env:
+          ARM: ${{ matrix.arm }}
+          SEED: ${{ matrix.seed }}
+          STEPS: ${{ inputs.steps }}
+          BS: ${{ inputs.bs }}
+        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr084-${{ matrix.arm }}-s${{ matrix.seed }}-steps${{ inputs.steps }}
+          path: receipt-${{ matrix.arm }}-${{ matrix.seed }}.json
