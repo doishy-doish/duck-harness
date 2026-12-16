@@ -26,6 +26,10 @@ on:
         description: JSON list e.g. [31,97]
         default: "[17,53]"
         required: true
+      uweight:
+        description: units-position loss weight for i1/c2/i3
+        default: "3.0"
+        required: true
 permissions:
   contents: write
 jobs:
@@ -60,7 +64,8 @@ jobs:
           BS: ${{ inputs.bs }}
           INIT: ${{ inputs.init }}
           COMPILE: ${{ inputs.compile }}
-        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --init $INIT --compile $COMPILE --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
+          UWEIGHT: ${{ inputs.uweight }}
+        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --init $INIT --compile $COMPILE --uweight $UWEIGHT --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
       - uses: actions/upload-artifact@v4
         with:
           name: hr084-${{ matrix.arm }}-s${{ matrix.seed }}-steps${{ inputs.steps }}-${{ inputs.init }}
