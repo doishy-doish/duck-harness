@@ -21,6 +21,7 @@ ap.add_argument('--bin-out', default='')
 ap.add_argument('--init', default='fresh', choices=['fresh', 'parent'])
 ap.add_argument('--parent-bin', default='tiny-thinkact/parent-spec.bin')
 ap.add_argument('--compile', type=int, default=0)
+ap.add_argument('--uweight', type=float, default=3.0)
 args = ap.parse_args()
 
 VOCAB = ['\n', '+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '=']
@@ -151,7 +152,7 @@ def curriculum_next(step):
 
 def loss_weights(ntg):
     if args.arm in ('i1', 'c2', 'i3'):
-        w = [1.0] * ntg; w[-1] = 3.0
+        w = [1.0] * ntg; w[-1] = args.uweight
         return torch.tensor(w)
     return torch.ones(ntg)
 
@@ -252,7 +253,7 @@ receipt = {'arm': args.arm, 'seed': args.seed, 'steps': args.steps, 'bs': args.b
            'evalExact': exact_n, 'evalN': tot, 'evalAcc': round(exact_n / tot, 4) if tot else 0,
            'cells': {k: {'exact': v[0], 'n': v[1], 'acc': round(v[0] / v[1], 4)} for k, v in sorted(cells.items())},
            'evalSec': round(eval_sec, 2), 'perDigitPctHTU': per_digit_pct, 'tfUnitsGoldPct': tf_units_pct,
-           'curriculum': (cur['log'] if cur else None), 'compile': compiled_flag}
+           'curriculum': (cur['log'] if cur else None), 'compile': compiled_flag, 'uweight': args.uweight}
 if args.bin_out:
     flat = np.concatenate([model.p[name].detach().numpy().reshape(-1) for name, o, i in model.SPEC]).astype(np.float32)
     flat.tofile(args.bin_out)
