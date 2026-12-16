@@ -1,5 +1,5 @@
 // eval-bin.js — evaluate a pushed HR bin checkpoint without retraining.
-// Usage: globalThis.EVAL_CFG = {binPath, arm:'msd'|'lsd', items:[{a,b}], E,layers,H,F}
+// Usage: globalThis.EVAL_CFG = {binPath, arm:'msd'|'lsd'|'b1', items:[{a,b}], E,layers,H,F}
 // Loads <binPath> (concat f32, SPEC order [out,in]) + optional <binPath .json manifest>, TF greedy both orientations.
 const cfg = globalThis.EVAL_CFG;
 const assert=(x,m)=>{if(!x)throw Error(m)};
@@ -59,16 +59,34 @@ function tfGreedy(prompts,width){
 }
 const prompts=[],golds=[],meta=[];
 for(const x of cfg.items){for(const [a,b] of [[x.a,x.b],[x.b,x.a]]){prompts.push(makePrompt(a,b));golds.push(answerOf(a,b));meta.push({a,b});}}
-const raw=tfGreedy(prompts,3);
-let exact=0,invalid=0,units=0;const perDigit=[0,0,0];const detail=[];
+const raw=tfGreedy(prompts,cfg.arm==='b1'?8:3); // B1 worst case 4 trace + '=' + 3 answer = 8 (mirrors hr-trainer.js evaluate)
+let exact=0,invalid=0,units=0,traceCorrect=0;const perDigit=[0,0,0];const detail=[];
 raw.forEach((rr,i)=>{
-  const valid=/^\d{3}$/.test(rr);if(!valid)invalid++;
-  const scored=cfg.arm==='lsd'?[...rr].reverse().join(''):rr;
+  let valid,scored,traceOk=false;
+  if(cfg.arm==='b1'){
+    const seg=rr.split('\n')[0];
+    const eq=seg.indexOf('=');
+    const tp=eq>=0?seg.slice(0,eq):seg, ap=eq>=0?seg.slice(eq+1):'';
+    valid=/^\d{4}$/.test(tp)&&/^\d+$/.test(ap);
+    scored=ap;
+    if(valid){let carry=0,g='';const oa=meta[i].a,ob=meta[i].b;for(let k=0;k<2;k++){const s=(Math.floor(oa/10**k)%10)+(Math.floor(ob/10**k)%10)+carry;g+=String(s%10)+String(Math.floor(s/10));carry=Math.floor(s/10);}traceOk=(tp===g);}
+    if(!valid)invalid++;
+    const gold=golds[i];
+    const ok=valid&&scored===gold;if(ok)exact++;
+    const uok=valid&&scored.at(-1)===gold.at(-1);if(uok)units++;
+    const dfr=(str,p)=>p<str.length?str[str.length-1-p]:null;
+    if(valid)for(let d=0;d<3;d++)if(dfr(scored,2-d)===dfr(gold,2-d))perDigit[d]++;
+    if(traceOk)traceCorrect++;
+    detail.push({a:meta[i].a,b:meta[i].b,correct:ok,valid,units:uok,traceOk,raw:rr});
+    return;
+  }
+  valid=/^\d{3}$/.test(rr);if(!valid)invalid++;
+  scored=cfg.arm==='lsd'?[...rr].reverse().join(''):rr;
   const ok=valid&&scored===golds[i];if(ok)exact++;
   const uok=valid&&scored[2]===golds[i][2];if(uok)units++;
   if(valid)for(let d=0;d<3;d++)if(scored[d]===golds[i][d])perDigit[d]++;
-  detail.push({a:meta[i].a,b:meta[i].b,correct:ok,valid,units:uok,raw:rr});
+  detail.push({a:meta[i].a,b:meta[i].b,correct:ok,valid,units:uok,traceOk,raw:rr});
 });
 const n=prompts.length;
 for(const v of Object.values(vars))v.dispose();
-return {n,exact,accuracy:exact/n,invalidRate:invalid/n,unitsAccuracy:units/n,perDigitAccuracy:perDigit.map(v=>v/n),detail};
+return {n,exact,accuracy:exact/n,invalidRate:invalid/n,unitsAccuracy:units/n,perDigitAccuracy:perDigit.map(v=>v/n),traceAccuracy:cfg.arm==='b1'?traceCorrect/n:null,detail};
