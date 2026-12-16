@@ -9,7 +9,7 @@ from importlib import import_module
 TinyLM = import_module('hr084-torch-model').TinyLM
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--arm', required=True, choices=['a1', 'i1', 'i2'])
+ap.add_argument('--arm', required=True, choices=['a1', 'i1', 'i2', 'c1'])
 ap.add_argument('--seed', type=int, required=True)
 ap.add_argument('--steps', type=int, default=2400)
 ap.add_argument('--bs', type=int, default=16)
@@ -76,6 +76,63 @@ else:
     init_label = 'fresh-paired-seed-normal0.02-ln1'
 opt = torch.optim.Adam(model.parameters() if False else list(model.p.values()), lr=args.lr)
 
+# ---- curriculum (c1) machinery + probe helper (doc42) ----
+def greedy_outs(prompts, width):
+    seqs = [ids_of(p) for p in prompts]
+    outs = [''] * len(prompts)
+    with torch.no_grad():
+        for s in range(width):
+            xx = torch.zeros(len(seqs), L, dtype=torch.long)
+            for i, sq in enumerate(seqs): xx[i, :len(sq)] = torch.tensor(sq)
+            logits = model(xx)
+            for i, sq in enumerate(seqs):
+                k = int(torch.argmax(logits[i, len(sq) - 1]).item())
+                outs[i] += VOCAB[k]; sq.append(k)
+    return outs
+
+cur = None
+if args.arm == 'c1':
+    def cell_of_pair(a, b):
+        uc = 1 if (a % 10) + (b % 10) >= 10 else 0
+        tc = 1 if (a // 10) % 10 + (b // 10) % 10 + uc >= 10 else 0
+        return f"{uc}{tc}{1 if a + b >= 100 else 0}"
+    pools = {}
+    for pi, (a, b) in enumerate(pairs): pools.setdefault(cell_of_pair(a, b), []).append(pi)
+    prng = np.random.default_rng(args.seed + 777)
+    probes = {c: [pool[int(i)] for i in prng.choice(len(pool), size=min(200, len(pool)), replace=False)] for c, pool in pools.items()}
+    def probe_acc(cell):
+        items_p = [pairs[i] for i in probes[cell]]
+        outs = greedy_outs([prompt_of(a, b) for a, b in items_p], 3)
+        ok = sum(1 for (a, b), o in zip(items_p, outs) if o == answer_of(a, b))
+        return ok / len(items_p)
+    cur = {'stage': 0, 'stage_start': 0, 'log': [], 'rng': np.random.default_rng(args.seed + 999983),
+           'cells': ['000', '100', '011', '111'], 'gates': [0.90, 0.85, 0.85, 0.70], 'budgets': [500, 500, 600, 800],
+           'acc': {}, 'last_probe_step': -1}
+    cur['acc']['000'] = probe_acc('000')
+    cur['log'].append({'stage': 0, 'cell': '000', 'startStep': 0, 'probeAtStart': round(cur['acc']['000'], 4)})
+
+def curriculum_next(step):
+    st = cur['stage']
+    if st < 4 and step > cur['stage_start'] and step % 150 == 0:
+        cell = cur['cells'][st]
+        acc = probe_acc(cell); cur['acc'][cell] = acc
+        if acc >= cur['gates'][st] or (step - cur['stage_start']) >= cur['budgets'][st]:
+            cur['log'].append({'stage': st, 'cell': cell, 'endStep': step, 'probeAcc': round(acc, 4), 'gate': cur['gates'][st], 'advancedBy': 'gate' if acc >= cur['gates'][st] else 'budget'})
+            cur['stage'] += 1; cur['stage_start'] = step
+            if cur['stage'] == 4:
+                for c in cur['cells']: cur['acc'][c] = probe_acc(c)
+                cur['log'].append({'stage': 4, 'cell': 'mixed', 'startStep': step, 'accAtEntry': {c: round(cur['acc'][c], 4) for c in cur['cells']}})
+            st = cur['stage']
+    if st < 4:
+        pool = pools[cur['cells'][st]]
+        return [pool[int(i)] for i in cur['rng'].integers(0, len(pool), size=args.bs)]
+    if step - cur['last_probe_step'] >= 200 and step > cur['stage_start']:
+        for c in cur['cells']: cur['acc'][c] = probe_acc(c)
+        cur['last_probe_step'] = step
+    w = np.array([1.05 - cur['acc'].get(c, 0.5) for c in cur['cells']], dtype=float); w = w / w.sum()
+    chosen = cur['rng'].choice(4, size=args.bs, p=w)
+    return [pools[cur['cells'][int(ci)]][int(cur['rng'].integers(0, len(pools[cur['cells'][int(ci)]])))] for ci in chosen]
+
 def loss_weights(ntg):
     if args.arm == 'i1':
         w = [1.0] * ntg; w[-1] = 3.0
@@ -86,7 +143,8 @@ t0 = time.time()
 first_loss = None
 for step in range(args.steps):
     rows = []; tgt_rows = []; starts = None
-    for idx in draws[step]:
+    batch_idx = curriculum_next(step) if args.arm == 'c1' else draws[step]
+    for idx in batch_idx:
         a, b = pairs[int(idx)]
         r, tg, st = build_row(a, b)
         rows.append(r); tgt_rows.append(tg); starts = st
@@ -148,13 +206,37 @@ for (a, b), out_s in zip(items, outs_all):
     c = cells.setdefault(cell_of(a, b), [0, 0]); c[0] += ex; c[1] += 1
 eval_sec = time.time() - t0 - train_sec
 
+# per-digit greedy + gold-prefix TF-units (all arms; i2 TF-units skipped)
+per_digit = [0, 0, 0]
+for (a, b), out_s in zip(items, outs_all):
+    gold = answer_of(a, b)
+    pred = out_s[5:] if (args.arm == 'i2' and len(out_s) >= 8 and out_s[4] == '=') else out_s
+    for d in range(3):
+        if d < len(pred) and pred[d] == gold[d]: per_digit[d] += 1
+tf_units_pct = None
+if args.arm != 'i2':
+    ok_u = 0
+    with torch.no_grad():
+        for s in range(0, len(items), 512):
+            chunk = items[s:s+512]
+            seqs = [ids_of(prompt_of(a, b) + answer_of(a, b)[:2]) for a, b in chunk]
+            xx = torch.zeros(len(seqs), L, dtype=torch.long)
+            for i, sq in enumerate(seqs): xx[i, :len(sq)] = torch.tensor(sq)
+            logits = model(xx)
+            for i, (a, b) in enumerate(chunk):
+                k = int(torch.argmax(logits[i, 7]).item())
+                if VOCAB[k] == answer_of(a, b)[2]: ok_u += 1
+    tf_units_pct = round(100.0 * ok_u / len(items), 2)
+per_digit_pct = [round(100.0 * v / len(items), 2) for v in per_digit]
+
 receipt = {'arm': args.arm, 'seed': args.seed, 'steps': args.steps, 'bs': args.bs, 'lr': args.lr,
            'init': init_label, 'parentBinSha256': parent_bin_sha, 'draws': int(args.steps * args.bs),
            'trainSec': round(train_sec, 2), 'drawsPerSec': round(args.steps * args.bs / train_sec, 2),
            'lossFirst': round(first_loss, 4), 'lossLast': round(last_loss, 4),
            'evalExact': exact_n, 'evalN': tot, 'evalAcc': round(exact_n / tot, 4) if tot else 0,
            'cells': {k: {'exact': v[0], 'n': v[1], 'acc': round(v[0] / v[1], 4)} for k, v in sorted(cells.items())},
-           'evalSec': round(eval_sec, 2)}
+           'evalSec': round(eval_sec, 2), 'perDigitPctHTU': per_digit_pct, 'tfUnitsGoldPct': tf_units_pct,
+           'curriculum': (cur['log'] if cur else None)}
 if args.bin_out:
     flat = np.concatenate([model.p[name].detach().numpy().reshape(-1) for name, o, i in model.SPEC]).astype(np.float32)
     flat.tofile(args.bin_out)
