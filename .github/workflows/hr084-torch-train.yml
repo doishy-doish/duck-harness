@@ -18,6 +18,10 @@ on:
         description: JSON list e.g. ["i2"]
         default: "[\"a1\",\"i1\",\"i2\"]"
         required: true
+      compile:
+        description: 1 = torch.compile model
+        default: "0"
+        required: true
 permissions:
   contents: write
 jobs:
@@ -51,7 +55,8 @@ jobs:
           STEPS: ${{ inputs.steps }}
           BS: ${{ inputs.bs }}
           INIT: ${{ inputs.init }}
-        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --init $INIT --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
+          COMPILE: ${{ inputs.compile }}
+        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --init $INIT --compile $COMPILE --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
       - uses: actions/upload-artifact@v4
         with:
           name: hr084-${{ matrix.arm }}-s${{ matrix.seed }}-steps${{ inputs.steps }}-${{ inputs.init }}
