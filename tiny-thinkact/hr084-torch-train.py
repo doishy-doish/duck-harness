@@ -1,5 +1,5 @@
 # hr084-torch-train.py — Stage-1b test-out trainer (torch). Arms: a1 control (answer CE), i1 (per-digit aux: units-weighted CE x3), i2 (B1 full-trace CE).
-# Paired design: identical seeded init + identical pre-generated draw indices across arms per seed. Fresh init (parent GGUF conversion deferred, receipted).
+# Paired design: identical init + identical pre-generated draw indices across arms per seed. Init: parent (SPEC-converted thinkact GGUF, sha-pinned) or fresh paired.
 import argparse, hashlib, json, sys, time
 import numpy as np
 import torch
@@ -18,6 +18,8 @@ ap.add_argument('--stream', default='tiny-thinkact/hr083-stream.json')
 ap.add_argument('--primary', default='tiny-thinkact/hr081-primary.json')
 ap.add_argument('--out', default='receipt.json')
 ap.add_argument('--bin-out', default='')
+ap.add_argument('--init', default='fresh', choices=['fresh', 'parent'])
+ap.add_argument('--parent-bin', default='tiny-thinkact/parent-spec.bin')
 args = ap.parse_args()
 
 VOCAB = ['\n', '+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '=']
@@ -58,13 +60,21 @@ def build_row(a, b):
 
 torch.manual_seed(args.seed)
 model = TinyLM()
-with torch.no_grad():
-    for name, o, i in model.SPEC:
-        p = model.p[name]
-        if i is None:
-            p.fill_(1.0)
-        else:
-            p.normal_(0.0, 0.02)
+parent_bin_sha = None
+if args.init == 'parent':
+    parent_bin_sha = hashlib.sha256(open(args.parent_bin, 'rb').read()).hexdigest()
+    assert parent_bin_sha == '30c89ac2e2e1d3dda9fdfa544e100a3414ffc15925359f7c2f3c4da6e649acfd', f'parent bin sha {parent_bin_sha}'
+    model.load_bin(args.parent_bin)
+    init_label = 'parent-spec-thinkact-gguf8edc86a2'
+else:
+    with torch.no_grad():
+        for name, o, i in model.SPEC:
+            p = model.p[name]
+            if i is None:
+                p.fill_(1.0)
+            else:
+                p.normal_(0.0, 0.02)
+    init_label = 'fresh-paired-seed-normal0.02-ln1'
 opt = torch.optim.Adam(model.parameters() if False else list(model.p.values()), lr=args.lr)
 
 def loss_weights(ntg):
@@ -139,7 +149,7 @@ for (a, b), out_s in zip(items, outs_all):
 eval_sec = time.time() - t0 - train_sec
 
 receipt = {'arm': args.arm, 'seed': args.seed, 'steps': args.steps, 'bs': args.bs, 'lr': args.lr,
-           'init': 'fresh-paired-seed-normal0.02-ln1', 'draws': int(args.steps * args.bs),
+           'init': init_label, 'parentBinSha256': parent_bin_sha, 'draws': int(args.steps * args.bs),
            'trainSec': round(train_sec, 2), 'drawsPerSec': round(args.steps * args.bs / train_sec, 2),
            'lossFirst': round(first_loss, 4), 'lossLast': round(last_loss, 4),
            'evalExact': exact_n, 'evalN': tot, 'evalAcc': round(exact_n / tot, 4) if tot else 0,
