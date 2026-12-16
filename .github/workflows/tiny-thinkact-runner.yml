@@ -1,0 +1,42 @@
+name: tiny-thinkact-hybrid-continuation
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Fixed preregistered seed"
+        type: choice
+        options: ["47"]
+        default: "47"
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare isolated training inputs (no locked final labels)
+        run: |
+          mkdir -p scratch/halt-r
+          cp tiny-thinkact/thinkact-runner-splits.json scratch/halt-r/tiny-thinkact-splits.json
+          cp tiny-thinkact/thinkact-parent.gguf scratch/halt-r/sleep-tinygpt-smoke.gguf
+          cp tiny-thinkact/sleep-ref-smoke.json scratch/halt-r/sleep-ref-smoke.json
+          cp tiny-thinkact/tiny-thinkact-run.js scratch/halt-r/tiny-thinkact-run.js
+          cp tiny-thinkact/thinkact-runner.mjs scratch/halt-r/thinkact-runner.mjs
+      - name: Install TensorFlow.js CPU backend
+        run: npm install --no-save @tensorflow/tfjs@4.22.0
+      - name: Train hybrid seed 47 (final tests remain local)
+        env:
+          SEED: ${{ inputs.seed }}
+        run: node scratch/halt-r/thinkact-runner.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiny-thinkact-hybrid-seed-${{ inputs.seed }}
+          path: |
+            scratch/halt-r/tiny-thinkact-batch-hybrid-s47.json
+            scratch/halt-r/tiny-thinkact-hybrid-s47.gguf
+          if-no-files-found: error
+          retention-days: 14
