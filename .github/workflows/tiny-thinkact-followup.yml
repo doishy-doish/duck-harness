@@ -40,7 +40,7 @@ jobs:
           name: tiny-thinkact-followup-${{ matrix.arm }}-seed-${{ matrix.seed }}
           path: |
             scratch/halt-r/tiny-thinkact-followup-${{ matrix.arm }}-s${{ matrix.seed }}.json
-            scratch/halt-r/tiny-thinkact-followup-${{ matrix.arm }}-s${{ matrix.seed }}.gguf
+            scratch/halt-r/tiny-thinkact-${{ matrix.arm }}-s${{ matrix.seed }}.gguf
             scratch/halt-r/tiny-thinkact-followup-${{ matrix.arm }}-s${{ matrix.seed }}-failure.json
           if-no-files-found: warn
           retention-days: 14
