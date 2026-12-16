@@ -1,0 +1,44 @@
+name: HR-081 full-manifest eval (9 parallel cells)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  eval:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [unstrat, strat, lsd]
+        seed: [17, 31, 47]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare inputs
+        run: |
+          mkdir -p scratch/halt-r/hr081-bins
+          cp tiny-thinkact/hr081-bins/*.bin scratch/halt-r/hr081-bins/
+          cp tiny-thinkact/hr081-stream.json scratch/halt-r/hr081-stream.json
+          cp tiny-thinkact/eval-bin.js scratch/halt-r/eval-bin.js
+          cp tiny-thinkact/hr-eval-runner.mjs scratch/halt-r/hr-eval-runner.mjs
+      - name: Install TensorFlow.js CPU backend
+        run: npm install --no-save @tensorflow/tfjs@4.22.0
+      - name: Eval cell (full 2282 rows x2 orientations)
+        env:
+          ARM: ${{ matrix.arm }}
+          SEED: ${{ matrix.seed }}
+        run: node scratch/halt-r/hr-eval-runner.mjs
+      - name: Push eval result to branch
+        if: always()
+        run: |
+          git config user.email "hreval@actions.local"
+          git config user.name "hr-eval-runner"
+          git checkout -b hr081-eval-${{ github.run_id }}-${{ matrix.arm }}-${{ matrix.seed }}
+          git add -f scratch/halt-r/hr081-eval-out/
+          git commit -m "HR-081 eval ${{ matrix.arm }} s${{ matrix.seed }} (run ${{ github.run_id }})" || echo "nothing to commit"
+          git push origin hr081-eval-${{ github.run_id }}-${{ matrix.arm }}-${{ matrix.seed }} || echo "push failed"
