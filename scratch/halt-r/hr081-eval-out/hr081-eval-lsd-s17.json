@@ -1,0 +1,1 @@
+{"arm":"lsd","seed":17,"target":"lsd","trainExactFull":224,"trainN":4564,"trainAccFull":0.049079754601226995,"unitsAccuracy":0.10341805433829973,"invalidRate":0,"perDigitAccuracy":[1,0.4474145486415425,0.10341805433829973]}
