@@ -86,19 +86,20 @@ def loss_weights(ntg):
 t0 = time.time()
 first_loss = None
 for step in range(args.steps):
-    rows = []; tgts = None; starts = None
+    rows = []; tgt_rows = []; starts = None
     for idx in draws[step]:
         a, b = pairs[int(idx)]
         r, tg, st = build_row(a, b)
-        rows.append(r); tgts = tg; starts = st
+        rows.append(r); tgt_rows.append(tg); starts = st
     x = torch.tensor(rows, dtype=torch.long)
     logits = model(x)
-    ntg = len(tgts)
+    ntg = len(tgt_rows[0])
     w = loss_weights(ntg)
+    tgt_t = torch.tensor(tgt_rows, dtype=torch.long)  # [bs, ntg] per-row targets
     losses = []
     for k in range(ntg):
         pos = starts + k - 1
-        losses.append(Fn.cross_entropy(logits[:, pos], torch.tensor([tgts[k]] * len(rows))))
+        losses.append(Fn.cross_entropy(logits[:, pos], tgt_t[:, k]))
     loss = (torch.stack(losses) * w).mean()
     opt.zero_grad(); loss.backward(); opt.step()
     if step == 0: first_loss = float(loss.item())
