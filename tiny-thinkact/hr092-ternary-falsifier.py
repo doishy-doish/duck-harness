@@ -15,6 +15,7 @@ ap.add_argument('--bin', required=True)
 ap.add_argument('--regime', required=True, choices=['dsd', 'vlmsd', 'trm'])
 ap.add_argument('--out', default='receipt-hr092.json')
 ap.add_argument('--smoke-n', type=int, default=0)
+ap.add_argument('--sanity', type=int, default=0)
 args = ap.parse_args()
 
 VOCAB = ['\n', '+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '=']
@@ -143,7 +144,18 @@ def run_slice(triples, builder, conds):
                      'partialSumRate': round(part / n, 4), 'parseFailRate': round(pf / n, 4), 'maxPromptLen': maxlen}
     return res
 
-triples1 = [(a, b, c) for a in range(1, 10) for b in range(1, 10) for c in range(1, 10) if (a, b, c) not in SUP1]
+triples1 = [(a, b, c) for a in range(1, 10) for b in range(1, 10) for c in range(1, 10) if (a, b, c) not in SUP1]if args.sanity:
+    srng = np.random.default_rng(7)
+    pairs = [(int(srng.integers(0, 100)), int(srng.integers(0, 100))) for _ in range(200)]
+    if args.regime == 'dsd':
+        prompts = [f'{a:02d}+{b:02d}=' for a, b in pairs]
+    else:
+        prompts = [f'{a:04d}+{b:04d}=' for a, b in pairs]
+    outs = greedy(prompts)
+    ok = sum(1 for (a, b), o in zip(pairs, outs) if o == fmt_ans(a + b))
+    srec = {'arm': 'hr092-sanity-binary', 'regime': args.regime, 'bin': args.bin, 'binSha256': bin_sha, 'n': len(pairs), 'exact': ok, 'acc': round(ok / len(pairs), 4)}
+    json.dump(srec, open(args.out, 'w'), indent=1)
+    print(json.dumps(srec)); sys.exit(0)
 rng = np.random.default_rng(4242)
 triples2 = [tuple(int(x) for x in rng.integers(10, 100, size=3)) for _ in range(200)]
 if args.smoke_n > 0:
