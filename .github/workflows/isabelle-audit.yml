@@ -17,17 +17,23 @@ jobs:
           id
           if ! command -v git >/dev/null 2>&1; then apt-get update && apt-get install -y git bash curl; fi
           git clone --branch cpu-stack-tests --depth 1 https://github.com/doishy-doish/duck-harness.git wh
-          command -v isabelle || true
-          find /opt /usr/local -maxdepth 6 -name isabelle -type f 2>/dev/null | head -20
-          ls /opt 2>/dev/null || true
-          ls ~/.isabelle 2>/dev/null || true
+          echo "=== discovery ==="
+          ls -la /home/ || true
+          ls -la /home/isabelle/ 2>/dev/null || true
+          ls -la ~/ 2>/dev/null || true
+          ls /usr/local/bin/ 2>/dev/null | head -50 || true
+          find /home /opt /usr/local /root -maxdepth 7 -name isabelle -type f 2>/dev/null | head -20
+          find /home/isabelle -maxdepth 4 -name "bin" -type d 2>/dev/null | head -20
+          (command -v isabelle || find /home /opt /usr/local /root -maxdepth 7 -name isabelle -type f 2>/dev/null | head -1) > isabelle-path.txt
+          cat isabelle-path.txt
       - name: kernel-check Audit.thy
         shell: bash
         timeout-minutes: 180
         run: |
           set -o pipefail
-          ISABELLE=$(command -v isabelle || find /opt /usr/local -maxdepth 6 -name isabelle -type f 2>/dev/null | head -1)
+          ISABELLE=$(cat isabelle-path.txt)
           echo "ISABELLE BIN: $ISABELLE"
+          ls -la "$(dirname "$ISABELLE")" || true
           cd wh/tiny-thinkact/isabelle-audit
           if grep -n "sorry" Audit.thy; then echo "SORRY-FOUND"; exit 1; fi
           echo "no sorry in Audit.thy"
