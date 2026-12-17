@@ -30,6 +30,10 @@ on:
         description: units-position loss weight for i1/c2/i3
         default: "3.0"
         required: true
+      lr:
+        description: Adam learning rate
+        default: "0.001"
+        required: true
 permissions:
   contents: write
 jobs:
@@ -65,7 +69,8 @@ jobs:
           INIT: ${{ inputs.init }}
           COMPILE: ${{ inputs.compile }}
           UWEIGHT: ${{ inputs.uweight }}
-        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --init $INIT --compile $COMPILE --uweight $UWEIGHT --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
+          LR: ${{ inputs.lr }}
+        run: python hr084-torch-train.py --arm $ARM --seed $SEED --steps $STEPS --bs $BS --lr $LR --init $INIT --compile $COMPILE --uweight $UWEIGHT --out receipt-$ARM-$SEED.json --bin-out bin-$ARM-$SEED.bin
       - uses: actions/upload-artifact@v4
         with:
           name: hr084-${{ matrix.arm }}-s${{ matrix.seed }}-steps${{ inputs.steps }}-${{ inputs.init }}
