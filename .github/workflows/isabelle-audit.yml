@@ -1,0 +1,42 @@
+name: isabelle-audit (doc128 math verification, Isabelle/HOL kernel check)
+"on":
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/cache@v4
+        with:
+          path: Isabelle2026_linux.tar.gz
+          key: isabelle2026-linux-tarball-v1
+      - name: fetch Isabelle2026
+        run: |
+          set -e
+          if [ ! -f Isabelle2026_linux.tar.gz ]; then
+            wget -q https://isabelle.in.tum.de/dist/Isabelle2026_linux.tar.gz
+          fi
+          ls -la Isabelle2026_linux.tar.gz
+          tar xzf Isabelle2026_linux.tar.gz
+          ls Isabelle2026/bin/
+      - name: kernel-check Audit.thy
+        timeout-minutes: 180
+        run: |
+          set -o pipefail
+          cd tiny-thinkact/isabelle-audit
+          if grep -n "sorry" Audit.thy; then echo "SORRY-FOUND"; exit 1; fi
+          echo "no sorry in Audit.thy"
+          "$GITHUB_WORKSPACE/Isabelle2026/bin/isabelle" build -d . -o document=false Audit 2>&1 | tee build.log
+          echo "ISABELLE-AUDIT-OK"
+      - name: upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isabelle-audit-log
+          path: tiny-thinkact/isabelle-audit/build.log
+          if-no-files-found: ignore
