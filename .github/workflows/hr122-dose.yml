@@ -63,7 +63,7 @@ jobs:
           SHARE: ${{ inputs.share }}
           NORESET: ${{ inputs.noreset }}
         run: |
-          python hr121-train.py --arm $ARM --seed $SEED --steps $STEPS --eval-n $EVALN --replay-ternary-share $SHARE $( [ "$NORESET" = "true" ] && echo --no-opt-reset ) --out receipt-hr122-$ARM-$SEED-$TAG.json --bin-out bin-hr122-$ARM-$SEED-$TAG.bin
+          python hr122-train.py --arm $ARM --seed $SEED --steps $STEPS --eval-n $EVALN --replay-ternary-share $SHARE $( [ "$NORESET" = "true" ] && echo --no-opt-reset ) --out receipt-hr122-$ARM-$SEED-$TAG.json --bin-out bin-hr122-$ARM-$SEED-$TAG.bin
       - uses: actions/upload-artifact@v4
         with:
           name: hr122-${{ inputs.arm }}-s${{ matrix.seed }}-${{ inputs.tag }}
