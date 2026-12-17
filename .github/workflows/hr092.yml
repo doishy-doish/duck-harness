@@ -1,0 +1,48 @@
+name: HR092 ternary falsifier (inference only)
+on:
+  workflow_dispatch:
+    inputs:
+      regime:
+        default: "vlmsd"
+        required: true
+      bin_path:
+        default: "tiny-thinkact/hr092-bins/bin-VLmsd-s53.bin"
+        required: true
+      smoke_n:
+        default: "0"
+        required: true
+      tag:
+        default: "full"
+        required: true
+permissions:
+  contents: write
+jobs:
+  falsifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr084-torch-model.py tiny-thinkact/hr092-ternary-falsifier.py .
+      - name: py_compile
+        run: python -m py_compile hr084-torch-model.py hr092-ternary-falsifier.py && echo COMPILE-OK
+      - name: Falsifier cell
+        env:
+          REGIME: ${{ inputs.regime }}
+          BINPATH: ${{ inputs.bin_path }}
+          SMOKEN: ${{ inputs.smoke_n }}
+          TAGIN: ${{ inputs.tag }}
+        run: python hr092-ternary-falsifier.py --bin $BINPATH --regime $REGIME --smoke-n $SMOKEN --out receipt-hr092-$REGIME-$TAGIN.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr092-${{ inputs.regime }}-${{ inputs.tag }}
+          path: receipt-hr092-${{ inputs.regime }}-${{ inputs.tag }}.json
