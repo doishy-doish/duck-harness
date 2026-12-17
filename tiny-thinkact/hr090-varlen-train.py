@@ -45,13 +45,14 @@ test_all = set()
 for la in range(1, 5):
     for lb in range(1, 5):
         cell = set()
-        while len(cell) < 250:
+        target = min(250, (10 ** la) * (10 ** lb))
+        while len(cell) < target:
             a = int(trng.integers(0, 10 ** la)); b = int(trng.integers(0, 10 ** lb))
             if (a, b) in prim_set: continue
             cell.add((a, b))
         test_cells[(la, lb)] = sorted(cell)
         test_all |= cell
-assert len(test_all) == 4000
+assert len(test_all) >= 3800, len(test_all)
 
 def draw_pair(rng):
     while True:
@@ -96,6 +97,8 @@ for step in range(args.steps):
     loss = (torch.stack(losses) * w).mean()
     opt.zero_grad(); loss.backward(); opt.step()
     if step == 0: first_loss = float(loss.item())
+    if (step + 1) % 600 == 0:
+        print(f'step {step+1}/{args.steps} loss {float(loss.item()):.4f} elapsed {time.time()-t0:.1f}s', flush=True)
 train_sec = time.time() - t0
 
 def greedy(prompts, width=5):
