@@ -7,11 +7,14 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 240
-    container: makarius/isabelle:Isabelle2024
+    container:
+      image: makarius/isabelle:Isabelle2024
+      options: --user root
     steps:
       - name: install git, clone cpu branch, locate isabelle
         run: |
           set -x
+          id
           if ! command -v git >/dev/null 2>&1; then apt-get update && apt-get install -y git bash curl; fi
           git clone --branch cpu-stack-tests --depth 1 https://github.com/doishy-doish/duck-harness.git wh
           command -v isabelle || true
