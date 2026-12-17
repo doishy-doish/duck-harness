@@ -182,9 +182,6 @@ for step in range(args.steps):
             a = sample_with_len(rng, la); b = sample_with_len(rng, lb)
         r, tg, wts, st = build_row(a, b, Wf); rows.append(r); tgts.append(tg); w_rows.append((wts, st)); posrows.append(posids_for(Wf, args.posmode))
     x = torch.tensor(rows, dtype=torch.long)
-    st = w_rows[0][1]
-    tgt_t = torch.tensor(tgts, dtype=torch.long)
-    w_t = torch.tensor([w for w, _ in w_rows], dtype=torch.float32)
     POSbatch = torch.tensor(posrows, dtype=torch.long) if args.mixture else POS
     def tok_loss(lg):
         tot = 0.0
