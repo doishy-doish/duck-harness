@@ -46,13 +46,14 @@ for la in range(1, 5):
     for lb in range(1, 5):
         cell = set()
         target = min(250, (10 ** la) * (10 ** lb))
+        lo_a = 0 if la == 1 else 10 ** (la - 1); lo_b = 0 if lb == 1 else 10 ** (lb - 1)
         while len(cell) < target:
-            a = int(trng.integers(0, 10 ** la)); b = int(trng.integers(0, 10 ** lb))
+            a = int(trng.integers(lo_a, 10 ** la)); b = int(trng.integers(lo_b, 10 ** lb))
             if (a, b) in prim_set: continue
             cell.add((a, b))
         test_cells[(la, lb)] = sorted(cell)
         test_all |= cell
-assert len(test_all) >= 3800, len(test_all)
+assert len(test_all) == 3850, len(test_all)
 
 def draw_pair(rng):
     while True:
