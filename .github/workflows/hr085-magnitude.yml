@@ -1,0 +1,43 @@
+name: HR085 magnitude probe (thousands no-carry)
+on:
+  workflow_dispatch:
+    inputs:
+      steps_dummy:
+        description: unused (kept for symmetry)
+        default: "0"
+        required: true
+permissions:
+  contents: write
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [zero, train, train-uniform]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr084-torch-model.py tiny-thinkact/hr085-magnitude.py .
+      - name: py_compile
+        run: python -m py_compile hr084-torch-model.py hr085-magnitude.py && echo COMPILE-OK
+      - name: Run probe
+        env:
+          MODE: ${{ matrix.mode }}
+        run: python hr085-magnitude.py --mode $MODE --out receipt-$MODE.json --bin-out bin-$MODE.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr085-${{ matrix.mode }}
+          path: |
+            receipt-${{ matrix.mode }}.json
+            bin-${{ matrix.mode }}.bin
