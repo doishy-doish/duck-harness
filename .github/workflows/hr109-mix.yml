@@ -1,0 +1,74 @@
+name: HR109 E5 mixture ctx48
+on:
+  workflow_dispatch:
+    inputs:
+      mixture:
+        description: "1=widths1-12 mixture, 0=specialist fixed width"
+        default: "1"
+        required: true
+      width:
+        description: "specialist width (mixture ignores)"
+        default: "12"
+        required: true
+      steps:
+        description: training steps (smoke=30, full=9600)
+        default: "9600"
+        required: true
+      lr:
+        description: learning rate
+        default: "0.0005"
+        required: true
+      evaln:
+        description: eval n per cell
+        default: "200"
+        required: true
+      seeds:
+        description: JSON list e.g. [31,53]
+        default: "[31,53]"
+        required: true
+      tag:
+        description: artifact suffix
+        default: "full"
+        required: true
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr097-model48.py tiny-thinkact/hr109-mix-train.py .
+      - name: py_compile
+        run: python -m py_compile hr097-model48.py hr109-mix-train.py && echo COMPILE-OK
+      - name: Run cell
+        env:
+          MIX: ${{ inputs.mixture }}
+          SEED: ${{ matrix.seed }}
+          WIDTH: ${{ inputs.width }}
+          STEPS: ${{ inputs.steps }}
+          LR: ${{ inputs.lr }}
+          EVALN: ${{ inputs.evaln }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          python hr109-mix-train.py --mixture $MIX --posmode abacus --seed $SEED --width $WIDTH --steps $STEPS --lr $LR --eval-n $EVALN --out receipt-hr109-mix$MIX-$SEED-w$WIDTH-$TAG.json --bin-out bin-hr109-mix$MIX-$SEED-w$WIDTH-$TAG.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr109-mix${{ inputs.mixture }}-s${{ matrix.seed }}-${{ inputs.tag }}
+          path: |
+            receipt-hr109-mix${{ inputs.mixture }}-${{ matrix.seed }}-w${{ inputs.width }}-${{ inputs.tag }}.json
+            bin-hr109-mix${{ inputs.mixture }}-${{ matrix.seed }}-w${{ inputs.width }}-${{ inputs.tag }}.bin
