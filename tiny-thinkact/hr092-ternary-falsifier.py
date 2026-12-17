@@ -144,7 +144,8 @@ def run_slice(triples, builder, conds):
                      'partialSumRate': round(part / n, 4), 'parseFailRate': round(pf / n, 4), 'maxPromptLen': maxlen}
     return res
 
-triples1 = [(a, b, c) for a in range(1, 10) for b in range(1, 10) for c in range(1, 10) if (a, b, c) not in SUP1]if args.sanity:
+triples1 = [(a, b, c) for a in range(1, 10) for b in range(1, 10) for c in range(1, 10) if (a, b, c) not in SUP1]
+if args.sanity:
     srng = np.random.default_rng(7)
     pairs = [(int(srng.integers(0, 100)), int(srng.integers(0, 100))) for _ in range(200)]
     if args.regime == 'dsd':
