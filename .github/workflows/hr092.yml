@@ -11,6 +11,9 @@ on:
       smoke_n:
         default: "0"
         required: true
+      sanity:
+        default: "0"
+        required: true
       tag:
         default: "full"
         required: true
@@ -40,8 +43,9 @@ jobs:
           REGIME: ${{ inputs.regime }}
           BINPATH: ${{ inputs.bin_path }}
           SMOKEN: ${{ inputs.smoke_n }}
+          SANITY: ${{ inputs.sanity }}
           TAGIN: ${{ inputs.tag }}
-        run: python hr092-ternary-falsifier.py --bin $BINPATH --regime $REGIME --smoke-n $SMOKEN --out receipt-hr092-$REGIME-$TAGIN.json
+        run: python hr092-ternary-falsifier.py --bin $BINPATH --regime $REGIME --smoke-n $SMOKEN --sanity $SANITY --out receipt-hr092-$REGIME-$TAGIN.json
       - uses: actions/upload-artifact@v4
         with:
           name: hr092-${{ inputs.regime }}-${{ inputs.tag }}
