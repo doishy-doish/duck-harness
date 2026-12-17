@@ -15,8 +15,11 @@ def posids_for(W, mode):
     assert len(ids) >= L, (W, len(ids))
     return ids[:L]
 def sample_with_len(rng, ln):
-    lo = 0 if ln == 1 else 10 ** (ln - 1)
-    return int(rng.integers(lo, 10 ** ln))
+    if ln <= 18:
+        lo = 0 if ln == 1 else 10 ** (ln - 1)
+        return int(rng.integers(lo, 10 ** ln))
+    digits = [str(int(rng.integers(1, 10)))] + [str(int(rng.integers(0, 10))) for _ in range(ln - 1)]
+    return int(''.join(digits))
 # --- PURE HELPERS END ---
 import argparse, json, sys, math, time
 import numpy as np
