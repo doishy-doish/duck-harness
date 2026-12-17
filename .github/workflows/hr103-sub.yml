@@ -1,0 +1,85 @@
+name: HR103 M8 subtraction pilot
+on:
+  workflow_dispatch:
+    inputs:
+      posmode:
+        description: normal | abacus | abacus2
+        default: "abacus"
+        required: true
+      width:
+        description: "training format width (eval-only set 4)"
+        default: "5"
+        required: true
+      steps:
+        description: training steps (smoke=30, full=2400, eval-only=0)
+        default: "2400"
+        required: true
+      lr:
+        description: learning rate
+        default: "0.0005"
+        required: true
+      minen:
+        description: mined pairs target (0=skip mining)
+        default: "30000"
+        required: true
+      initbin:
+        description: init bin path template with {SEED} placeholder, or EMPTY for fresh
+        default: ""
+        required: false
+      evaln:
+        description: eval n per cell
+        default: "200"
+        required: true
+      seeds:
+        description: JSON list e.g. [53,123]
+        default: "[53,123]"
+        required: true
+      tag:
+        description: artifact suffix
+        default: "hop5"
+        required: true
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr103-model.py tiny-thinkact/hr103-sub-train.py .
+      - name: py_compile
+        run: python -m py_compile hr103-model.py hr103-sub-train.py && echo COMPILE-OK
+      - name: Run cell
+        env:
+          POSMODE: ${{ inputs.posmode }}
+          SEED: ${{ matrix.seed }}
+          WIDTH: ${{ inputs.width }}
+          STEPS: ${{ inputs.steps }}
+          LR: ${{ inputs.lr }}
+          MINEN: ${{ inputs.minen }}
+          INITTPL: ${{ inputs.initbin }}
+          EVALN: ${{ inputs.evaln }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          INITBIN=${INITTPL//\{SEED\}/$SEED}
+          python hr103-sub-train.py --posmode $POSMODE --seed $SEED --width $WIDTH --steps $STEPS --lr $LR --mine-n $MINEN --init-bin "$INITBIN" --eval-n $EVALN --out receipt-hr103-$POSMODE-$SEED-w$WIDTH-$TAG.json --bin-out bin-hr103-$POSMODE-$SEED-w$WIDTH-$TAG.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr103-${{ inputs.posmode }}-s${{ matrix.seed }}-w${{ inputs.width }}-${{ inputs.tag }}
+          path: |
+            receipt-hr103-${{ inputs.posmode }}-${{ matrix.seed }}-w${{ inputs.width }}-${{ inputs.tag }}.json
+            bin-hr103-${{ inputs.posmode }}-${{ matrix.seed }}-w${{ inputs.width }}-${{ inputs.tag }}.bin
