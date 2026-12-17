@@ -36,9 +36,9 @@ jobs:
           pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
           pip install --no-cache-dir numpy
       - name: Stage files
-        run: cp tiny-thinkact/hr097b-model48.py tiny-thinkact/hr097b-width-eval48.py .
+        run: cp tiny-thinkact/hr097-model48.py tiny-thinkact/hr097b-width-eval48.py .
       - name: py_compile
-        run: python -m py_compile hr097b-model48.py hr097b-width-eval48.py && echo COMPILE-OK
+        run: python -m py_compile hr097-model48.py hr097b-width-eval48.py && echo COMPILE-OK
       - name: Eval bin
         env:
           LABEL: ${{ inputs.label }}
