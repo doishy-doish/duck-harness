@@ -7,7 +7,7 @@ on:
         default: "abacus"
         required: true
       width:
-        description: training format width (eval-only: set 4)
+        description: "training format width (eval-only set 4)"
         default: "5"
         required: true
       steps:
