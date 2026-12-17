@@ -1,0 +1,58 @@
+name: HR090 varlen train (mixed lengths, LSD/MSD)
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        default: "2400"
+        required: true
+      seeds:
+        default: "[17,53]"
+        required: true
+      lsd:
+        default: "1"
+        required: true
+      init:
+        default: "parent"
+        required: true
+      tag:
+        default: "VLsd"
+        required: true
+permissions:
+  contents: write
+jobs:
+  train:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr084-torch-model.py tiny-thinkact/hr090-varlen-train.py .
+      - name: py_compile
+        run: python -m py_compile hr084-torch-model.py hr090-varlen-train.py && echo COMPILE-OK
+      - name: Train cell
+        env:
+          SEED: ${{ matrix.seed }}
+          STEPS: ${{ inputs.steps }}
+          LSDIN: ${{ inputs.lsd }}
+          INITIN: ${{ inputs.init }}
+          TAGIN: ${{ inputs.tag }}
+        run: python hr090-varlen-train.py --seed $SEED --steps $STEPS --lsd $LSDIN --init $INITIN --out receipt-$SEED-$TAGIN.json --bin-out bin-$SEED-$TAGIN.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr090-${{ matrix.seed }}-${{ inputs.tag }}
+          path: |
+            receipt-${{ matrix.seed }}-${{ inputs.tag }}.json
+            bin-${{ matrix.seed }}-${{ inputs.tag }}.bin
