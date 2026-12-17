@@ -1,0 +1,65 @@
+name: HR114 adapter + loop queue
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "adapter | loop"
+        default: "adapter"
+        required: true
+      steps:
+        default: "4800"
+        required: true
+      evaln:
+        default: "200"
+        required: true
+      seeds:
+        description: JSON list (adapter: base seeds 31/53; loop: fresh seeds)
+        default: "[31,53]"
+        required: true
+      tag:
+        default: "full"
+        required: true
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr097-model48.py tiny-thinkact/hr114-adapter-train.py tiny-thinkact/hr114-loop-train.py tiny-thinkact/bins31hop5.bin tiny-thinkact/bins53hop5.bin .
+      - name: py_compile
+        run: python -m py_compile hr097-model48.py hr114-adapter-train.py hr114-loop-train.py && echo COMPILE-OK
+      - name: Run cell
+        env:
+          JOB: ${{ inputs.job }}
+          SEED: ${{ matrix.seed }}
+          STEPS: ${{ inputs.steps }}
+          EVALN: ${{ inputs.evaln }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$JOB" = "adapter" ]; then
+            python hr114-adapter-train.py --base-seed $SEED --steps $STEPS --eval-n $EVALN --out receipt-hr114-adapter-$SEED-$TAG.json --bin-out bin-hr114-adapter-$SEED-$TAG.bin
+          else
+            python hr114-loop-train.py --seed $SEED --steps $STEPS --eval-n $EVALN --out receipt-hr114-loop-$SEED-$TAG.json --bin-out bin-hr114-loop-$SEED-$TAG.bin
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr114-${{ inputs.job }}-s${{ matrix.seed }}-${{ inputs.tag }}
+          path: |
+            receipt-hr114-*.json
+            bin-hr114-*.bin
