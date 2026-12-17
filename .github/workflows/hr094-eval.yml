@@ -1,0 +1,59 @@
+name: HR094 frozen width-transfer eval (varlen bins)
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: per-cell n (smoke=30, full=200)
+        default: "200"
+        required: true
+      archs:
+        description: JSON list e.g. ["control","abacus"]
+        default: "[\"control\",\"abacus\"]"
+        required: true
+      seeds:
+        description: JSON list e.g. [17,53,97,123]
+        default: "[17,53,97,123]"
+        required: true
+      tag:
+        description: artifact/receipt suffix
+        default: "full"
+        required: true
+permissions:
+  contents: write
+jobs:
+  eval:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.archs) }}
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr084-torch-model.py tiny-thinkact/hr094-width-eval.py .
+      - name: py_compile
+        run: python -m py_compile hr084-torch-model.py hr094-width-eval.py && echo COMPILE-OK
+      - name: Eval bin
+        env:
+          ARCH: ${{ matrix.arch }}
+          SEED: ${{ matrix.seed }}
+          N: ${{ inputs.n }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          python hr094-width-eval.py --arch $ARCH --seed $SEED --bin tiny-thinkact/bins-hr094/bin-$ARCH-$SEED.bin --n $N --out receipt-hr094-$ARCH-$SEED-$TAG.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr094-${{ matrix.arch }}-s${{ matrix.seed }}-n${{ inputs.n }}-${{ inputs.tag }}
+          path: |
+            receipt-hr094-${{ matrix.arch }}-${{ matrix.seed }}-${{ inputs.tag }}.json
