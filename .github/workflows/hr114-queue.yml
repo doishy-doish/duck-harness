@@ -13,7 +13,7 @@ on:
         default: "200"
         required: true
       seeds:
-        description: JSON list (adapter: base seeds 31/53; loop: fresh seeds)
+        description: "JSON list (adapter: base seeds 31/53; loop: fresh seeds)"
         default: "[31,53]"
         required: true
       tag:
