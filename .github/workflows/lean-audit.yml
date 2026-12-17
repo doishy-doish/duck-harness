@@ -1,0 +1,38 @@
+name: lean-audit (doc126 math verification, Lean kernel check)
+"on":
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - name: install elan
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: toolchain and Mathlib cache
+        working-directory: tiny-thinkact/lean-audit
+        timeout-minutes: 25
+        run: |
+          elan toolchain install "$(cat lean-toolchain)"
+          lake update
+          lake exe cache get
+      - name: kernel-check Audit.lean
+        working-directory: tiny-thinkact/lean-audit
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          lake env lean Audit.lean 2>&1 | tee audit-log.txt
+          echo "LEAN-AUDIT-OK"
+      - name: upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-audit-log
+          path: tiny-thinkact/lean-audit/audit-log.txt
+          if-no-files-found: ignore
