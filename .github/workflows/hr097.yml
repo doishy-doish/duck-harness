@@ -1,0 +1,54 @@
+name: HR097 ctx48 beyond-ceiling frozen eval
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: bin label e.g. hop9s31
+        default: "hop9s31"
+        required: true
+      binpath:
+        description: repo path to bin
+        default: "tiny-thinkact/bins-hr097/bin-hop9s31.bin"
+        required: true
+      n:
+        description: per-cell n (smoke=30, full=200)
+        default: "200"
+        required: true
+      tag:
+        description: artifact suffix
+        default: "full"
+        required: true
+permissions:
+  contents: write
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr097-model48.py tiny-thinkact/hr097-width-eval48.py .
+      - name: py_compile
+        run: python -m py_compile hr097-model48.py hr097-width-eval48.py && echo COMPILE-OK
+      - name: Eval bin
+        env:
+          LABEL: ${{ inputs.label }}
+          BINPATH: ${{ inputs.binpath }}
+          N: ${{ inputs.n }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          python hr097-width-eval48.py --label $LABEL --bin $BINPATH --n $N --out receipt-hr097-$LABEL-$TAG.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr097-${{ inputs.label }}-${{ inputs.tag }}
+          path: |
+            receipt-hr097-${{ inputs.label }}-${{ inputs.tag }}.json
