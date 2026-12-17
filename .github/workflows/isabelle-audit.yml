@@ -26,6 +26,11 @@ jobs:
           find /home/isabelle -maxdepth 4 -name "bin" -type d 2>/dev/null | head -20
           (command -v isabelle || find /home /opt /usr/local /root -maxdepth 7 -name isabelle -type f 2>/dev/null | head -1) > isabelle-path.txt
           cat isabelle-path.txt
+          echo "=== heap locations ==="
+          ls /home/isabelle/.isabelle/ 2>/dev/null || true
+          find /home/isabelle -maxdepth 6 -name "*.heap" 2>/dev/null | head -20
+          ls /home/isabelle/Isabelle/heaps/ 2>/dev/null || true
+          ls ~/.isabelle/ 2>/dev/null || true
       - name: kernel-check Audit.thy
         shell: bash
         timeout-minutes: 180
