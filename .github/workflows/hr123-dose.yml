@@ -1,0 +1,72 @@
+name: HR123 improvement loop R3 (doc123)
+on:
+  workflow_dispatch:
+    inputs:
+      arm:
+        description: "joint|staged|jointshuf|jointpc"
+        default: "joint"
+        required: true
+      steps:
+        description: training steps (smoke=30, full=19200/38400)
+        default: "19200"
+        required: true
+      evaln:
+        default: "200"
+        required: true
+      seeds:
+        description: JSON list
+        default: "[9201]"
+        required: true
+      tag:
+        default: "full"
+        required: true
+      share:
+        description: replay ternary share (replay arm phase2)
+        default: "0.27"
+        required: true
+      noreset:
+        description: "true = staged without optimizer reset (doc121 C2)"
+        default: "false"
+        required: true
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr097-model48.py tiny-thinkact/hr123-train.py .
+      - name: py_compile
+        run: python -m py_compile hr097-model48.py hr123-train.py && echo COMPILE-OK
+      - name: Run cell
+        env:
+          ARM: ${{ inputs.arm }}
+          SEED: ${{ matrix.seed }}
+          STEPS: ${{ inputs.steps }}
+          EVALN: ${{ inputs.evaln }}
+          TAG: ${{ inputs.tag }}
+          SHARE: ${{ inputs.share }}
+          NORESET: ${{ inputs.noreset }}
+        run: |
+          python hr123-train.py --arm $ARM --seed $SEED --steps $STEPS --eval-n $EVALN --replay-ternary-share $SHARE $( [ "$NORESET" = "true" ] && echo --no-opt-reset ) --out receipt-hr123-$ARM-$SEED-$TAG.json --bin-out bin-hr123-$ARM-$SEED-$TAG.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr123-${{ inputs.arm }}-s${{ matrix.seed }}-${{ inputs.tag }}
+          path: |
+            receipt-hr123-*.json
+            bin-hr123-*.bin
