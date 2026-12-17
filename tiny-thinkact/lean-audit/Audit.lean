@@ -127,7 +127,7 @@ theorem masked_sum_truncation (w v : ℕ → ℚ) (i N : ℕ) (hN : i < N) :
     masked softmax is likewise canvas-length invariant beyond the query position. -/
 theorem masked_weight_truncation (w : ℕ → ℚ) (i N : ℕ) (hN : i < N) :
     (∑ j ∈ Finset.range N, (if j ≤ i then w j else 0))
-      = ∑ j ∈ Finset.range (i + 1), (if j ≤ i then w j else 0) :=
-  masked_sum_truncation w (fun _ => 1) i N hN
+      = ∑ j ∈ Finset.range (i + 1), (if j ≤ i then w j else 0) := by
+  simpa using masked_sum_truncation w (fun _ => 1) i N hN
 
 end Audit
