@@ -22,6 +22,10 @@ ap.add_argument('--init', default='fresh', choices=['fresh', 'parent'])
 ap.add_argument('--parent-bin', default='tiny-thinkact/parent-spec.bin')
 ap.add_argument('--compile', type=int, default=0)
 ap.add_argument('--uweight', type=float, default=3.0)
+ap.add_argument('--ordered-pool', action='store_true', help='draw oriented pairs uniformly from all 100x100 ordered pairs excl. primary oriented set (swap augmentation arm B)')
+ap.add_argument('--ckpt-eval', default='', help='comma steps e.g. 100,300,600,1200,2400 for per-digit primary curve (silent arms)')
+ap.add_argument('--lsd-first', action='store_true', help='emit answer units-first (reversed digit order); silent arms only')
+ap.add_argument('--frozen-unseen', type=int, default=0, help='N oriented pairs (seeded 424242, excl primary) withheld from ordered pool as frozen unseen test')
 args = ap.parse_args()
 
 VOCAB = ['\n', '+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '=']
@@ -31,7 +35,8 @@ def ids_of(s):
 def prompt_of(a, b):
     return str(a).zfill(2) + '+' + str(b).zfill(2) + '='
 def answer_of(a, b):
-    return str(a + b).zfill(3)
+    s = str(a + b).zfill(3)
+    return s[::-1] if args.lsd_first else s
 def trace_of(a, b):
     c = 0; out = ''
     x, y = a, b
@@ -44,8 +49,27 @@ def trace_of(a, b):
 
 stream = json.load(open(args.stream))
 pairs = [(int(x['a']), int(x['b'])) for x in stream]
+prim_early = json.load(open(args.primary))
+prim_items = [(int(x[0]), int(x[1])) for x in prim_early if isinstance(x, list) and len(x) == 2]
+assert len(prim_items) > 1000, f'primary parse failed: {len(prim_items)}'
+frozen_unseen_pairs = []
+if args.ordered_pool:
+    assert args.arm not in ('i2', 'i3') or not args.lsd_first, 'lsd-first is silent-arm only'
+    excl = set(prim_items)
+    all_pairs = [(a, b) for a in range(100) for b in range(100) if (a, b) not in excl]
+    if args.frozen_unseen > 0:
+        frng = np.random.default_rng(424242)
+        fidx = frng.choice(len(all_pairs), size=args.frozen_unseen, replace=False)
+        fset = set(int(i) for i in fidx)
+        frozen_unseen_pairs = [all_pairs[int(i)] for i in sorted(fset)]
+        pairs = [p for j, p in enumerate(all_pairs) if j not in fset]
+    else:
+        pairs = all_pairs
+    assert len(pairs) == 10000 - len(excl) - len(frozen_unseen_pairs), f'ordered pool size {len(pairs)}'
 rng = np.random.default_rng(args.seed)
 draws = rng.integers(0, len(pairs), size=(args.steps, args.bs))
+exposure = np.bincount(draws.ravel(), minlength=len(pairs))
+distinct_seen = int((exposure > 0).sum())
 
 def build_row(a, b):
     if args.arm in ('i2', 'i3'):
@@ -152,9 +176,47 @@ def curriculum_next(step):
 
 def loss_weights(ntg):
     if args.arm in ('i1', 'c2', 'i3'):
-        w = [1.0] * ntg; w[-1] = args.uweight
+        w = [1.0] * ntg; w[0 if args.lsd_first else -1] = args.uweight
         return torch.tensor(w)
     return torch.ones(ntg)
+
+ckpt_steps = [int(x) for x in args.ckpt_eval.split(',') if x.strip()] if args.ckpt_eval else []
+ckpt_curve = []
+def eval_curve_at(step_done):
+    model.eval()
+    per_digit = [0, 0, 0]; exact_n = 0; tot = 0
+    joint = {'u_t': [[0, 0], [0, 0]], 't_h': [[0, 0], [0, 0]]}
+    with torch.no_grad():
+        for s in range(0, len(prim_items), 512):
+            chunk = prim_items[s:s+512]
+            seqs = [ids_of(prompt_of(a, b)) for a, b in chunk]
+            outs = [''] * len(chunk)
+            for _ in range(3):
+                xx = torch.zeros(len(seqs), L, dtype=torch.long)
+                for i, sq in enumerate(seqs): xx[i, :len(sq)] = torch.tensor(sq)
+                logits = model(xx)
+                for i, sq in enumerate(seqs):
+                    k = int(torch.argmax(logits[i, len(sq) - 1]).item())
+                    outs[i] += VOCAB[k]; sq.append(k)
+            for (a, b), pred in zip(chunk, outs):
+                gold = answer_of(a, b); tot += 1
+                if pred == gold: exact_n += 1
+                dig = [(d < len(pred) and pred[d] == gold[d]) for d in range(3)]
+                # digitOrder: MSD-first indices [H,T,U]; LSD-first [U,T,H]. Map to (U,T,H) correctness:
+                u_ok, t_ok, h_ok = (dig[2], dig[1], dig[0]) if not args.lsd_first else (dig[0], dig[1], dig[2])
+                joint['u_t'][u_ok][t_ok] += 1; joint['t_h'][t_ok][h_ok] += 1
+                for d in range(3):
+                    if dig[d]: per_digit[d] += 1
+    model.train()
+    def cond_gap(tab):
+        # P(second|first correct) - P(second|first wrong), percent
+        a, b, c, d = tab[1][1], tab[1][0], tab[0][1], tab[0][0]
+        if a + b == 0 or c + d == 0: return None
+        return round(100.0 * (a / (a + b) - c / (c + d)), 2)
+    rec = {'step': step_done, 'exactPct': round(100.0 * exact_n / tot, 2), 'perDigitPctHTU': [round(100.0 * v / tot, 2) for v in per_digit], 'n': tot,
+           'condGapT_given_U_pp': cond_gap(joint['u_t']), 'condGapH_given_T_pp': cond_gap(joint['t_h'])}
+    ckpt_curve.append(rec); print('CKPT', json.dumps(rec), flush=True)
+    return rec
 
 t0 = time.time()
 first_loss = None
@@ -176,6 +238,8 @@ for step in range(args.steps):
         losses.append(Fn.cross_entropy(logits[:, pos], tgt_t[:, k]))
     loss = (torch.stack(losses) * w).mean()
     opt.zero_grad(); loss.backward(); opt.step()
+    if (step + 1) in ckpt_steps and args.arm not in ('i2', 'i3'):
+        eval_curve_at(step + 1)
     if step == 0: first_loss = float(loss.item())
     if (step + 1) % 600 == 0:
         print(f'step {step+1}/{args.steps} loss {float(loss.item()):.4f} elapsed {time.time()-t0:.1f}s', flush=True)
@@ -236,13 +300,13 @@ if args.arm not in ('i2', 'i3'):
     with torch.no_grad():
         for s in range(0, len(items), 512):
             chunk = items[s:s+512]
-            seqs = [ids_of(prompt_of(a, b) + answer_of(a, b)[:2]) for a, b in chunk]
+            seqs = [ids_of(prompt_of(a, b) + ('' if args.lsd_first else answer_of(a, b)[:2])) for a, b in chunk]
             xx = torch.zeros(len(seqs), L, dtype=torch.long)
             for i, sq in enumerate(seqs): xx[i, :len(sq)] = torch.tensor(sq)
             logits = model(xx)
             for i, (a, b) in enumerate(chunk):
-                k = int(torch.argmax(logits[i, 7]).item())
-                if VOCAB[k] == answer_of(a, b)[2]: ok_u += 1
+                k = int(torch.argmax(logits[i, 5 if args.lsd_first else 7]).item())
+                if VOCAB[k] == answer_of(a, b)[0 if args.lsd_first else 2]: ok_u += 1
     tf_units_pct = round(100.0 * ok_u / len(items), 2)
 per_digit_pct = [round(100.0 * v / len(items), 2) for v in per_digit]
 
@@ -253,7 +317,10 @@ receipt = {'arm': args.arm, 'seed': args.seed, 'steps': args.steps, 'bs': args.b
            'evalExact': exact_n, 'evalN': tot, 'evalAcc': round(exact_n / tot, 4) if tot else 0,
            'cells': {k: {'exact': v[0], 'n': v[1], 'acc': round(v[0] / v[1], 4)} for k, v in sorted(cells.items())},
            'evalSec': round(eval_sec, 2), 'perDigitPctHTU': per_digit_pct, 'tfUnitsGoldPct': tf_units_pct,
-           'curriculum': (cur['log'] if cur else None), 'compile': compiled_flag, 'uweight': args.uweight}
+           'curriculum': (cur['log'] if cur else None), 'compile': compiled_flag, 'uweight': args.uweight,
+           'orderedPool': bool(args.ordered_pool), 'poolSize': len(pairs), 'ckptCurve': ckpt_curve,
+           'lsdFirst': bool(args.lsd_first), 'digitOrder': ('LSD-first' if args.lsd_first else 'MSD-first'),
+           'frozenUnseen': [[a, b] for a, b in frozen_unseen_pairs], 'distinctPairsSeen': distinct_seen}
 if args.bin_out:
     flat = np.concatenate([model.p[name].detach().numpy().reshape(-1) for name, o, i in model.SPEC]).astype(np.float32)
     flat.tofile(args.bin_out)
