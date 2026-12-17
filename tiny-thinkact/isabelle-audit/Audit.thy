@@ -1,5 +1,5 @@
 theory Audit
-  imports "HOL-Analysis.Analysis" "HOL.Norm_Num"
+  imports "HOL-Analysis.Analysis"
 begin
 
 theorem param_count : "(13 :: nat) * 64 + 64 + 13 * 64 + 2 * (64 + 192 * 64 + 64 * 64 + 64 + 170 * 64 + 170 * 64 + 64 * 170) = 100032"
