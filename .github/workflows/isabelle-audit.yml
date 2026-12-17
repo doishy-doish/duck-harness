@@ -9,19 +9,21 @@ jobs:
     timeout-minutes: 240
     container: makarius/isabelle:Isabelle2024
     steps:
-      - name: clone cpu branch and locate isabelle
+      - name: install git, clone cpu branch, locate isabelle
         run: |
           set -x
+          if ! command -v git >/dev/null 2>&1; then apt-get update && apt-get install -y git bash curl; fi
           git clone --branch cpu-stack-tests --depth 1 https://github.com/doishy-doish/duck-harness.git wh
           command -v isabelle || true
-          find /opt /usr/local /usr -maxdepth 6 -name isabelle -type f 2>/dev/null | head -20
+          find /opt /usr/local -maxdepth 6 -name isabelle -type f 2>/dev/null | head -20
           ls /opt 2>/dev/null || true
           ls ~/.isabelle 2>/dev/null || true
       - name: kernel-check Audit.thy
+        shell: bash
         timeout-minutes: 180
         run: |
           set -o pipefail
-          ISABELLE=$(command -v isabelle || find /opt /usr/local /usr -maxdepth 6 -name isabelle -type f 2>/dev/null | head -1)
+          ISABELLE=$(command -v isabelle || find /opt /usr/local -maxdepth 6 -name isabelle -type f 2>/dev/null | head -1)
           echo "ISABELLE BIN: $ISABELLE"
           cd wh/tiny-thinkact/isabelle-audit
           if grep -n "sorry" Audit.thy; then echo "SORRY-FOUND"; exit 1; fi
