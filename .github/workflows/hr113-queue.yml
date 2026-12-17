@@ -1,0 +1,73 @@
+name: HR113 parallel queue (free evals + arms)
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "freeinit | bitcompare | train"
+        default: "train"
+        required: true
+      arm:
+        description: "joint|staged|replay|mixu|mixb (train only)"
+        default: "joint"
+        required: true
+      steps:
+        description: training steps (smoke=30, full=4800)
+        default: "4800"
+        required: true
+      evaln:
+        default: "200"
+        required: true
+      seeds:
+        description: JSON list
+        default: "[9101]"
+        required: true
+      tag:
+        default: "full"
+        required: true
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install torch CPU
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install --no-cache-dir numpy
+      - name: Stage files
+        run: cp tiny-thinkact/hr097-model48.py tiny-thinkact/hr113-queue-train.py tiny-thinkact/hr113-free-eval.py tiny-thinkact/bins31w4.bin tiny-thinkact/bins53w4.bin tiny-thinkact/bins31hop5.bin tiny-thinkact/bins53hop5.bin .
+      - name: py_compile
+        run: python -m py_compile hr097-model48.py hr113-queue-train.py hr113-free-eval.py && echo COMPILE-OK
+      - name: Run cell
+        env:
+          JOB: ${{ inputs.job }}
+          ARM: ${{ inputs.arm }}
+          SEED: ${{ matrix.seed }}
+          STEPS: ${{ inputs.steps }}
+          EVALN: ${{ inputs.evaln }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$JOB" = "freeinit" ]; then
+            python hr113-free-eval.py --mode initcos --bin31 bins31w4.bin --bin53 bins53w4.bin --bin31hop5 bins31hop5.bin --bin53hop5 bins53hop5.bin --out receipt-hr113-freeinit-$TAG.json
+          elif [ "$JOB" = "bitcompare" ]; then
+            python hr113-free-eval.py --mode bitcompare --bin31hop5 bins31hop5.bin --out receipt-hr113-bitcompare-$TAG.json
+          else
+            python hr113-queue-train.py --arm $ARM --seed $SEED --steps $STEPS --eval-n $EVALN --out receipt-hr113-$ARM-$SEED-$TAG.json --bin-out bin-hr113-$ARM-$SEED-$TAG.bin
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr113-${{ inputs.job }}-${{ inputs.arm }}-s${{ matrix.seed }}-${{ inputs.tag }}
+          path: |
+            receipt-hr113-*.json
+            bin-hr113-*.bin
