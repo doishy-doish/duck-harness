@@ -149,12 +149,11 @@ for step in range(args.steps):
         r, tg, wts, st = build_row(a, b, W); rows.append(r); tgts.append(tg); w_rows.append((wts, st))
     x = torch.tensor(rows, dtype=torch.long)
     logits = forward_pos(model, x, args.posmode, POS)
-    losses = []
-    for i in range(args.bs):
-        wts, st = w_rows[i]
-        for k in range(len(tgts[i])):
-            losses.append(Fn.cross_entropy(logits[i, st + k - 1], tgts[i][k], reduction='none') * wts[k])
-    loss = torch.stack(losses).mean()
+    st = w_rows[0][1]
+    tgt_t = torch.tensor(tgts, dtype=torch.long)
+    w_t = torch.tensor([w for w, _ in w_rows], dtype=torch.float32)
+    losses = torch.stack([Fn.cross_entropy(logits[:, st + k - 1], tgt_t[:, k], reduction='none') for k in range(tgt_t.shape[1])], dim=1)
+    loss = (losses * w_t).mean()
     opt.zero_grad(); loss.backward(); opt.step()
     if step == 0: first_loss = float(loss.item())
     if (step + 1) % 600 == 0: print(f'step {step+1}/{args.steps} loss {float(loss.item()):.4f} mined {len(mined)}', flush=True)
