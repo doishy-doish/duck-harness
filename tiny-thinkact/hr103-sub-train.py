@@ -85,7 +85,7 @@ def forward_pos(model, t, mode, pos):
 def greedy(model, prompts, Wfmt, mode, pos):
     seqs = [ids_of(p) for p in prompts]; outs = [''] * len(prompts); model.eval()
     with torch.no_grad():
-        for _ in range(Wfmt + 1):
+        for _ in range(Wfmt):
             xx = torch.zeros(len(seqs), L, dtype=torch.long)
             for i, sq in enumerate(seqs): xx[i, :len(sq)] = torch.tensor(sq)
             logits = forward_pos(model, xx, mode, pos)
@@ -181,7 +181,7 @@ def eval_width(wfmt):
         for (a, b), o in zip(pairs, outs):
             gold = answer_of_W(a, b, wfmt); odig = ''.join(c for c in o if c.isdigit())
             ex += 1 if odig == gold else 0
-            for p in range(wfmt + 1):
+            for p in range(wfmt):
                 gch = gold[-1 - p]; och = odig[-1 - p] if p < len(odig) else None
                 d = place.setdefault(p, [0, 0]); d[1] += 1; d[0] += 1 if och == gch else 0
         res[f'{la}x{lb}'] = {'exact': ex, 'n': len(pairs), 'acc': round(ex / len(pairs), 4),
