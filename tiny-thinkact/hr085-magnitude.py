@@ -50,6 +50,8 @@ def make_sets(seed, n=200):
         a = int(rng.integers(0, 100)); b = int(rng.integers(0, 100))
         if (a % 10) + (b % 10) <= 9 and (a // 10) + (b // 10) <= 9: items.append((a, b))
     sets['L2native'] = items
+    # nativeFull: exact HR-083 training format — prompt zfill2, answer zfill3, operands 0..99 (carries allowed)
+    sets['nativeFull'] = [(int(rng.integers(0, 100)), int(rng.integers(0, 100))) for _ in range(500)]
     return sets
 
 torch.manual_seed(17)
@@ -72,20 +74,20 @@ def greedy_outs(prompts, width):
                 outs[i] += VOCAB[k]; sq.append(k)
     return outs
 
-def eval_set(items, width, native=False):
+def eval_set(items, width, native=False, padded=False):
     outs = []
     for s in range(0, len(items), 256):
         chunk = items[s:s+256]
         outs += greedy_outs([prompt_of(a, b, native) for a, b in chunk], width)
     exact = 0; per_digit = [0] * width
     for (a, b), o in zip(items, outs):
-        gold = answer_of(a, b)
+        gold = str(a + b).zfill(3) if padded else answer_of(a, b)
         if o == gold: exact += 1
         for d in range(width):
             if d < len(o) and d < len(gold) and o[d] == gold[d]: per_digit[d] += 1
     return {'exactPct': round(100.0 * exact / len(items), 2),
             'perDigitPctL2R': [round(100.0 * v / len(items), 2) for v in per_digit],
-            'samplePreds': outs[:5], 'sampleGolds': [answer_of(a, b) for a, b in items[:5]]}
+            'samplePreds': outs[:5], 'sampleGolds': [(str(a + b).zfill(3) if padded else answer_of(a, b)) for a, b in items[:5]]}
 
 def train_batch(batch_items):
     rows = []; tgt = []; starts = []
@@ -163,8 +165,13 @@ receipt['trainSec'] = round(time.time() - t0, 2)
 model.eval()
 results = {}
 for name, items in eval_sets.items():
-    width = 2 if name == 'L2native' else int(name[1])
-    results[name] = eval_set(items, width, native=(name == 'L2native'))
+    if name == 'nativeFull':
+        results[name] = eval_set(items, 3, native=True, padded=True)
+    elif name == 'L2native':
+        results[name] = eval_set(items, 3, native=True, padded=True)
+    else:
+        width = int(name[1])
+        results[name] = eval_set(items, width, native=False)
 receipt['zeroShotOrFinal'] = results
 if args.bin_out:
     flat = np.concatenate([model.p[n].detach().numpy().reshape(-1) for n, o, i in model.SPEC]).astype(np.float32)
