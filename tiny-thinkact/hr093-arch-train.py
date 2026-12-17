@@ -181,7 +181,7 @@ for step in range(args.steps):
     tgt_t = torch.tensor(tgt_rows, dtype=torch.long); w_t = torch.tensor(w_rows, dtype=torch.float32)
     loss = 0
     for logits in outs:
-        losses = torch.stack([Fn.cross_entropy(logits[:, starts + k - 1], tgt_t[:, k]) for k in range(tlen)], dim=1)
+        losses = torch.stack([Fn.cross_entropy(logits[:, starts + k - 1], tgt_t[:, k], reduction='none') for k in range(tlen)], dim=1)
         loss = loss + (losses * w_t).mean()
     loss = loss / len(outs)
     opt.zero_grad(); loss.backward(); opt.step()
