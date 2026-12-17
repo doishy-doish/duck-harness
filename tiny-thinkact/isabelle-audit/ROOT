@@ -1,4 +1,4 @@
-session Audit = "HOL-Analysis" +
+session Audit = "HOL" +
   options [document = false]
   theories [document = false]
     Audit
