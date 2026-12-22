@@ -1,0 +1,51 @@
+name: HR166 eval probe (patcher/triples on banked checkpoint, doc662)
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        default: "p1"
+        required: true
+      runid:
+        default: "0"
+        required: true
+      srcartifact:
+        default: "hr166-exactsym-v94esx-full11-ign"
+        required: true
+      patch:
+        default: ""
+        required: false
+      extra:
+        default: "--posabacus --exactsym"
+        required: false
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cpu-stack-tests
+      - name: Stage + compile
+        run: |
+          cp tiny-thinkact/hr166-c-train.c hr166-c-train.c
+          cp tiny-thinkact/hr166-warm-mega9201.bin .
+          cc -O3 -march=native -ffast-math -std=c11 -Wall -fopenmp -o hr166c hr166-c-train.c -lm && echo COMPILE-OK
+      - name: Download banked checkpoint
+        run: |
+          gh run download ${{ inputs.runid }} -n ${{ inputs.srcartifact }} --dir dl
+          cp dl/ign.bin probe.bin && ls -l probe.bin
+      - name: Eval probe (optional --patch L:H:T via patch input, triples always)
+        run: |
+          ./hr166c eval probe.bin --loop 1 --arm T5 --pos sig ${{ inputs.extra }} ${{ inputs.patch }} --evalcarry --teachtape --triples --triples-out probe-triples.jsonl > probe-base.json || echo FAIL-probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hr166-probe-${{ inputs.tag }}-out
+          path: |
+            probe-base.json
+            probe-triples.jsonl
+          if-no-files-found: warn
